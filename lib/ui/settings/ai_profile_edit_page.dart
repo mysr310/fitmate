@@ -32,14 +32,22 @@ String generateOpenCodeSessionId() =>
 
 /// 保存前确保 OpenCode 档案带 x-opencode-session 头（已有则不动）。
 /// M-09：host 与已有 header 名统一按小写比较，不区分大小写。
+/// 非 OpenCode 域名时移除遗留的会话头（换供应商后不再发送）。
 String withOpenCodeHeaders(String baseUrl, String extraHeaders) {
   final host = Uri.tryParse(baseUrl)?.host.toLowerCase() ?? baseUrl.toLowerCase();
-  if (!host.contains('opencode.ai')) return extraHeaders;
   final parsed = AiEndpoint.parseExtraHeaders(extraHeaders);
-  final hasSession = parsed.keys.any(
-        (k) => k.trim().toLowerCase() == kOpenCodeSessionHeader,
-  );
-  if (hasSession) return extraHeaders;
+  final sessionKey = parsed.keys
+      .where((k) => k.trim().toLowerCase() == kOpenCodeSessionHeader)
+      .toList();
+  if (!host.contains('opencode.ai')) {
+    if (sessionKey.isEmpty) return extraHeaders;
+    final stripped = {...parsed};
+    for (final k in sessionKey) {
+      stripped.remove(k);
+    }
+    return jsonEncode(stripped);
+  }
+  if (sessionKey.isNotEmpty) return extraHeaders;
   final merged = {...parsed, kOpenCodeSessionHeader: generateOpenCodeSessionId()};
   return jsonEncode(merged);
 }
@@ -100,27 +108,39 @@ class _AiProfileEditPageState extends ConsumerState<AiProfileEditPage> {
           .showSnackBar(const SnackBar(content: Text('名称、接口地址、API Key 都不能为空')));
       return;
     }
-    final extraHeaders = _withOpenCodeHeaders(baseUrl, _extraHeaders);
-    _saving = true;
-    if (mounted) setState(() {});
-    try {
-      final db = ref.read(databaseProvider);
-      if (widget.existing == null) {
-        await db.addAiConfig(AiConfigsCompanion.insert(
-          name: name,
-          baseUrl: baseUrl,
-          apiKey: apiKey,
-          extraHeaders: Value(extraHeaders),
-          createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-        ));
-      } else {
-        await db.updateAiConfig(widget.existing!.copyWith(
-          name: name,
-          baseUrl: baseUrl,
-          apiKey: apiKey,
-          extraHeaders: extraHeaders,
-        ));
-      }
+      final extraHeaders = _withOpenCodeHeaders(baseUrl, _extraHeaders);
+      _saving = true;
+      if (mounted) setState(() {});
+      try {
+        final db = ref.read(databaseProvider);
+        if (widget.existing == null) {
+          await db.addAiConfig(AiConfigsCompanion.insert(
+            name: name,
+            baseUrl: baseUrl,
+            apiKey: apiKey,
+            extraHeaders: Value(extraHeaders),
+            createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+          ));
+        } else {
+          final old = widget.existing!;
+          await db.updateAiConfig(old.copyWith(
+            name: name,
+            baseUrl: baseUrl,
+            apiKey: apiKey,
+            extraHeaders: extraHeaders,
+          ));
+          // M-02 残留修复：编辑档案改了 baseUrl 也必须失效旧模型名，
+          // 否则旧供应商模型名会打到新接口（404）还被判为"已配置"
+          if (old.baseUrl != baseUrl) {
+            final slots = ref.read(aiSlotServiceProvider);
+            for (final slot in const [AiSlotService.slotVision, AiSlotService.slotPlan]) {
+              final raw = slots.settings['slot_${slot}_profile_id'];
+              if (int.tryParse(raw ?? '') == old.id) {
+                await db.setSetting('slot_${slot}_model', '');
+              }
+            }
+          }
+        }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已保存')));
         Navigator.pop(context);

@@ -156,6 +156,47 @@ void main() {
     expect(adapter.bodies.last.containsKey('reasoning_effort'), isFalse);
   });
 
+  test('M-05：开思考强度时不发送 temperature（reasoning 模型兼容）', () async {
+    final (client, adapter) = await _client((o) => _json({
+          'choices': [
+            {'message': {'content': 'ok'}}
+          ],
+        }));
+    await client.chat(
+      endpoint: const AiEndpoint(name: 't', baseUrl: 'https://api.test', apiKey: 'k'),
+      model: 'm',
+      messages: [AiMessage.userText('hi')],
+      temperature: 0.7,
+      reasoningEffort: 'high',
+    );
+    expect(adapter.bodies.single.containsKey('temperature'), isFalse);
+  });
+
+  test('M-05：错误点名 temperature → 剥离后重试成功', () async {
+    final (client, adapter) = await _client((o) {
+      final body = o.data as Map;
+      if (body.containsKey('temperature')) {
+        return _json({
+          'error': {'message': 'temperature is not supported for this model'}
+        }, 400);
+      }
+      return _json({
+        'choices': [
+          {'message': {'content': 'ok'}}
+        ],
+      });
+    });
+    final out = await client.chat(
+      endpoint: const AiEndpoint(name: 't', baseUrl: 'https://api.test', apiKey: 'k'),
+      model: 'm',
+      messages: [AiMessage.userText('hi')],
+      temperature: 0.7,
+    );
+    expect(out, 'ok');
+    expect(adapter.bodies, hasLength(2));
+    expect(adapter.bodies.last.containsKey('temperature'), isFalse);
+  });
+
   test('fetchModels 解析 OpenAI 格式并排序', () async {
     final (client, _) = await _client((o) => _json({
           'data': [

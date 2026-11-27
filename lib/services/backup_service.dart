@@ -370,11 +370,10 @@ class BackupService {
           }
         }
         // 时间戳合理性（epoch 秒）：越界值会让 UI 在 fromMillisecondsSinceEpoch 崩溃
+        // （completedAt 虽可空，出现时也必须合法 —— R2 复审补充）
         for (final k in const ['createdAt', 'startedAt', 'completedAt', 'lastUsedAt']) {
           final val = row[k];
-          if (val is num &&
-              (val < 0 || val > _maxEpochSeconds) &&
-              rowRequired.contains(k)) {
+          if (val is num && (val < 0 || val > _maxEpochSeconds)) {
             throw Exception(
                 '备份数据损坏：表 "$name" 第 ${i + 1} 行时间戳 "$k" 超出合理范围');
           }

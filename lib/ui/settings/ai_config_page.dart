@@ -262,15 +262,15 @@ class _SlotCardState extends ConsumerState<_SlotCard> {
                   DropdownMenuItem(value: c.id, child: Text(c.name)),
               ],
               onChanged: (v) async {
-                await ref.read(settingsControllerProvider).setInt(
-                      'slot_${widget.slotKey}_profile_id',
-                      v ?? 0,
-                    );
+                // L-01 残留修复：先取控制器再跨 await，ref 不跨 dispose 使用
+                final ctrl = ref.read(settingsControllerProvider);
+                await ctrl.setInt(
+                  'slot_${widget.slotKey}_profile_id',
+                  v ?? 0,
+                );
                 // M-02：换接口后旧模型名已失效 —— 同步清空已保存模型名与输入框，
                 // 避免旧供应商模型名打到新接口（404）还被误判为"已配置"
-                await ref
-                    .read(settingsControllerProvider)
-                    .set('slot_${widget.slotKey}_model', '');
+                await ctrl.set('slot_${widget.slotKey}_model', '');
                 if (!mounted) return; // L-01：跨异步后先检查
                 setState(() {
                   _models = const [];

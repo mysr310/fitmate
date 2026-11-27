@@ -50,21 +50,23 @@ Future<void> runBackupRestoreFlow(
       ),
     );
     if (mode == null || !context.mounted) return;
+    // L-01：popUntil 会把当前页面弹掉，先取全局 messenger 再弹导航，
+    // 恢复成功的提示才能显示出来（R2 指出的"成功后无反馈"）
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
     final summary = await svc.restore(
       payload: parsed.payload,
       photos: parsed.photos,
       overwrite: mode == 'overwrite',
     );
-    if (context.mounted) {
+    if (navigator.mounted) {
       // N2：覆盖恢复会替换档案/配置，已打开的编辑页（重建/档案/AI 接口）
       // 表单里还是旧值——关闭所有已 push 的页面，回到主界面再提示
-      Navigator.of(context).popUntil((r) => r.isFirst);
+      navigator.popUntil((r) => r.isFirst);
     }
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('恢复完成：$summary'), duration: const Duration(seconds: 4)),
-      );
-    }
+    messenger.showSnackBar(
+      SnackBar(content: Text('恢复完成：$summary'), duration: const Duration(seconds: 4)),
+    );
   } catch (e) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(

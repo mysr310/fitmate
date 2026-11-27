@@ -40,8 +40,8 @@ class _MealPlanPageState extends ConsumerState<MealPlanPage> {
         contentJson: jsonEncode(content.toJson()),
         targetKcal: Value(budgetSnapshot?.kcalTarget),
       ));
+      if (!mounted) return; // L-01：invalidate/ref 都不能跨 dispose 使用
       ref.invalidate(mealRefreshHintProvider(weekStart));
-      if (!mounted) return; // L-01：跨异步后再动 UI
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('本周食谱已生成，可以在下方查看每天安排')));
     } catch (e) {

@@ -164,7 +164,8 @@ class PlanDayDetailPage extends ConsumerWidget {
 
   Future<void> _addExercise(BuildContext context, WidgetRef ref) async {
     final result = await _exerciseDialog(context, null);
-    if (result != null) {
+    // L-01：弹窗期间页面可能已被关闭
+    if (result != null && context.mounted) {
       final existing = await ref.read(databaseProvider).getExercisesOfDay(dayId);
       // C1：取最大序号+1，删除中间动作后新动作不会与现有序号重复
       final nextIdx = existing.isEmpty

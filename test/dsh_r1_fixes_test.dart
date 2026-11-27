@@ -1,7 +1,6 @@
 ﻿import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -197,6 +196,14 @@ void main() {
 
     test('非 OpenCode 域名不加头', () {
       expect(withOpenCodeHeaders('https://api.deepseek.com', ''), '');
+    });
+
+    test('换供应商后移除遗留会话头（保留其他自定义头）', () {
+      final out = withOpenCodeHeaders('https://api.deepseek.com',
+          '{"X-OpenCode-Session":"old","X-Custom":"v"}');
+      final map = jsonDecode(out) as Map<String, dynamic>;
+      expect(map.containsKey('X-OpenCode-Session'), isFalse);
+      expect(map['X-Custom'], 'v');
     });
   });
 

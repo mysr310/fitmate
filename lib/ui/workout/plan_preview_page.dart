@@ -23,7 +23,8 @@ class _PlanPreviewPageState extends ConsumerState<PlanPreviewPage> {
     setState(() => _saving = true);
     try {
       final db = ref.read(databaseProvider);
-      final id = await db.insertFullPlan(
+      // R2-N1：insertFullPlan(makeActive) 已在事务内完成激活，无需返回值
+      await db.insertFullPlan(
         name: widget.plan.planName,
         source: 'ai',
         note: widget.plan.summary,
