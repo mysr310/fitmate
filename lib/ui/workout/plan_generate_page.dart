@@ -1,13 +1,19 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../ai/ai_service.dart';
+import '../../core/utils.dart';
 import '../../providers.dart';
 import 'plan_preview_page.dart';
 
 /// AI 生成计划表单
 class PlanGeneratePage extends ConsumerStatefulWidget {
-  const PlanGeneratePage({super.key});
+  /// adjustMode：从「按新体重调整」横幅进入时预填上次参数
+  final bool adjustMode;
+
+  const PlanGeneratePage({this.adjustMode = false, super.key});
 
   @override
   ConsumerState<PlanGeneratePage> createState() => _PlanGeneratePageState();
@@ -20,17 +26,56 @@ class _PlanGeneratePageState extends ConsumerState<PlanGeneratePage> {
   final _equipmentCtrl = TextEditingController();
   final _prefCtrl = TextEditingController();
   bool _busy = false;
+  double? _latestWeight;
 
   @override
   void initState() {
     super.initState();
-    // R3-低12：把身体档案里"可用器材/场地"预填进表单（档案说明承诺它会参与 AI 生成）
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // 预填上次参数（每周调整场景）与档案里的器材说明
+      _prefillLastParams();
       final profile = ref.read(profileProvider).value;
-      if (profile != null && profile.equipmentNote.isNotEmpty && mounted) {
-        _equipmentCtrl.text = profile.equipmentNote;
+      if (profile != null &&
+          profile.equipmentNote.isNotEmpty &&
+          _equipmentCtrl.text.isEmpty) {
+        setState(() => _equipmentCtrl.text = profile.equipmentNote);
       }
+      // 展示最近体重（本页不需要响应式刷新，取一次即可）
+      ref.read(latestWeightLogProvider.future).then((w) {
+        if (mounted && w != null) setState(() => _latestWeight = w.weightKg);
+      }).catchError((_) {});
     });
+  }
+
+  Future<void> _prefillLastParams() async {
+    if (!widget.adjustMode) return;
+    try {
+      final raw = await ref.read(databaseProvider).getSetting('last_plan_params');
+      if (raw == null || raw.isEmpty) return;
+      final j = jsonDecode(raw);
+      if (j is! Map) return;
+      if (!mounted) return;
+      setState(() {
+        final level = '${j['level'] ?? ''}';
+        if (const ['新手', '有一定基础', '高级'].contains(level)) _level = level;
+        _days = (asIntSafe(j['days']) ?? _days).clamp(2, 6);
+        _minutes = (asIntSafe(j['minutes']) ?? _minutes).clamp(15, 180);
+        final eq = '${j['equipment'] ?? ''}';
+        if (eq.isNotEmpty) _equipmentCtrl.text = eq;
+        final pref = '${j['preference'] ?? ''}';
+        if (pref.isNotEmpty) _prefCtrl.text = pref;
+      });
+    } catch (_) {
+      // 参数损坏时忽略，用默认值
+    }
+  }
+
+  static int? asIntSafe(dynamic v) {
+    if (v is int) return v;
+    if (v is num) return v.round();
+    if (v is String) return int.tryParse(v);
+    return null;
   }
 
   @override
@@ -38,6 +83,20 @@ class _PlanGeneratePageState extends ConsumerState<PlanGeneratePage> {
     _equipmentCtrl.dispose();
     _prefCtrl.dispose();
     super.dispose();
+  }
+
+  /// 生成成功后记录参数，供下一周「按新体重调整」沿用
+  Future<void> _rememberParams() async {
+    try {
+      await ref.read(settingsControllerProvider).set('last_plan_params',
+          jsonEncode({
+            'level': _level,
+            'days': _days,
+            'minutes': _minutes,
+            'equipment': _equipmentCtrl.text.trim(),
+            'preference': _prefCtrl.text.trim(),
+          }));
+    } catch (_) {}
   }
 
   Future<void> _generate() async {
@@ -51,6 +110,7 @@ class _PlanGeneratePageState extends ConsumerState<PlanGeneratePage> {
             equipment: _equipmentCtrl.text.trim(),
             preference: _prefCtrl.text.trim(),
           ));
+      await _rememberParams();
       if (mounted) {
         Navigator.pushReplacement(
           context,
@@ -73,12 +133,21 @@ class _PlanGeneratePageState extends ConsumerState<PlanGeneratePage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('AI 生成周计划')),
+      appBar: AppBar(title: Text(widget.adjustMode ? '按最新体重调整计划' : 'AI 生成周计划')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text('AI 会结合你的身体档案、近 7 天平均摄入热量和体重趋势来定制计划',
-              style: TextStyle(fontSize: 13, color: scheme.outline)),
+          Text(
+            widget.adjustMode
+                ? '已沿用上次参数。AI 会以最近一次体重记录（${_latestWeight != null ? '${fmtWeight(_latestWeight!)}kg' : '最新体重'}）和本周状态为基础调整计划'
+                : 'AI 会结合你的身体档案、近 7 天平均摄入热量和体重趋势来定制计划',
+            style: TextStyle(fontSize: 13, color: scheme.outline, height: 1.5),
+          ),
+          if (widget.adjustMode && _latestWeight == null) ...[
+            const SizedBox(height: 8),
+            Text('尚未记录体重：建议先到「体重」页记录一次，调整会更有针对性',
+                style: TextStyle(fontSize: 12, color: scheme.tertiary, height: 1.5)),
+          ],
           const SizedBox(height: 20),
           const Text('训练水平', style: TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),

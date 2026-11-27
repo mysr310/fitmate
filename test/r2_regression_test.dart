@@ -87,9 +87,19 @@ void main() {
   group('B6/B7 AI 槽位健壮性', () {
     test('Key 为空的接口视为未配置', () {
       final emptyKey = AiConfig(
-          id: 1, name: 'DS', baseUrl: 'https://api.deepseek.com', apiKey: '', createdAt: 0);
+          id: 1,
+          name: 'DS',
+          baseUrl: 'https://api.deepseek.com',
+          apiKey: '',
+          extraHeaders: '',
+          createdAt: 0);
       final okKey = AiConfig(
-          id: 2, name: 'DS2', baseUrl: 'https://api.deepseek.com', apiKey: 'sk-1', createdAt: 0);
+          id: 2,
+          name: 'DS2',
+          baseUrl: 'https://api.deepseek.com',
+          apiKey: 'sk-1',
+          extraHeaders: '',
+          createdAt: 0);
       final slots = AiSlotService([emptyKey, okKey], {
         'slot_vision_profile_id': '1',
         'slot_vision_model': 'deepseek-chat',

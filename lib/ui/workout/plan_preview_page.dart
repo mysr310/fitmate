@@ -50,9 +50,8 @@ class _PlanPreviewPageState extends ConsumerState<PlanPreviewPage> {
             ),
         ],
       );
-      if (makeActive) {
-        await db.setActivePlan(id);
-      }
+      // L-12：insertFullPlan(makeActive: true) 已在事务内完成激活，
+      // 不再重复调用 setActivePlan（多余事务且失败会造成"已保存但提示失败"）
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(makeActive ? '计划已保存并启用' : '计划已保存（未启用）'),

@@ -48,6 +48,7 @@ void main() {
       name: 'DeepSeek',
       baseUrl: 'https://api.deepseek.com',
       apiKey: 'sk-test',
+      extraHeaders: '',
       createdAt: 0,
     );
 

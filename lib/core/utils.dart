@@ -70,6 +70,34 @@ int weekdayOf(String date) => parseDate(date).weekday;
 String weekdayName(int weekday) =>
     const ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][(weekday - 1).clamp(0, 6)];
 
+/// 本周一的日期（以周一作为一周起点）
+DateTime mondayOf(DateTime d) {
+  final date = DateTime(d.year, d.month, d.day);
+  return date.subtract(Duration(days: date.weekday - 1));
+}
+
+/// 当前周周一的 yyyy-MM-dd 文本（每周食谱的 weekStart 键）
+String currentWeekStart([DateTime? now]) => fmtDate(mondayOf(now ?? DateTime.now()));
+
+/// 生成时间是否"过期"（建议按最新体重重新生成）：
+/// - 最近一次体重记录的日期晚于生成日期 → 体重已变化；
+/// - 生成时间不在本周（上一个 ISO 周之前生成）→ 新的一周。
+bool needsWeeklyRefresh({
+  required int createdAtEpoch,
+  required String? latestWeightDate,
+  DateTime? now,
+}) {
+  final createdDate = fmtDate(DateTime.fromMillisecondsSinceEpoch(createdAtEpoch * 1000));
+  if (latestWeightDate != null &&
+      latestWeightDate.isNotEmpty &&
+      latestWeightDate.compareTo(createdDate) > 0) {
+    return true;
+  }
+  final created = DateTime.fromMillisecondsSinceEpoch(createdAtEpoch * 1000);
+  final n = now ?? DateTime.now();
+  return fmtDate(mondayOf(created)) != fmtDate(mondayOf(n));
+}
+
 /// 返回包含 [from]（含）之前/之后的 n 天日期文本列表（从旧到新）
 List<String> lastNDays(int n, {DateTime? end}) {
   final e = (end ?? DateTime.now());

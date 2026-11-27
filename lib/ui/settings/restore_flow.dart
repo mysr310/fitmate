@@ -6,6 +6,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers.dart';
 import 'backup_page.dart' show briefError;
 
+/// M-06：created_at 安全转换（非数字/越界 → 显示未知而不是崩溃）
+String _safeFormatTimestamp(dynamic v) {
+  final sec = v is num && !v.isNegative && v <= 4102444800 ? v.toInt() : null;
+  if (sec == null || sec == 0) return '未知时间';
+  try {
+    return DateTime.fromMillisecondsSinceEpoch(sec * 1000).toString().substring(0, 19);
+  } catch (_) {
+    return '未知时间';
+  }
+}
+
 /// 备份恢复完整流程（解析 → 选择覆盖/合并 → 恢复 → 结果提示）。
 /// 「导入备份」「备份历史」「微信用其他应用打开」三条入口共用，
 /// 调用方负责互斥（备份页用 _restoring，intent 用 handler 内标志）。
@@ -25,7 +36,8 @@ Future<void> runBackupRestoreFlow(
       builder: (ctx) => AlertDialog(
         title: const Text('恢复备份'),
         content: Text(
-            '该备份创建于 ${DateTime.fromMillisecondsSinceEpoch((parsed.payload['created_at'] as int? ?? 0) * 1000)}\n\n'
+            // M-06：created_at 安全转换，防止被改动的备份带非整数时间戳炸掉对话框
+            '该备份创建于 ${_safeFormatTimestamp(parsed.payload['created_at'])}\n\n'
             '· 覆盖恢复：清空本机数据，完全变成备份里的样子\n'
             '· 合并恢复：保留本机数据，把备份里的记录并入（计划将导入为未启用）'),
         actions: [

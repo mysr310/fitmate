@@ -6,6 +6,7 @@ import '../../data/db/database.dart';
 import '../../providers.dart';
 import 'add_food_sheet.dart';
 import 'food_library_page.dart';
+import 'meal_plan_page.dart';
 
 /// 饮食页：四餐记录
 class DietPage extends ConsumerWidget {
@@ -25,6 +26,14 @@ class DietPage extends ConsumerWidget {
       appBar: AppBar(
         title: _DateTitle(date: date),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.restaurant_menu),
+            tooltip: '每周食谱',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const MealPlanPage()),
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.format_list_bulleted),
             tooltip: '常吃食物库',

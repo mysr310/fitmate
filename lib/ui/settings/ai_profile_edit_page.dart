@@ -1,8 +1,48 @@
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../ai/ai_client.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
+
+/// OpenCode（Zen Go）接口地址：OpenAI 兼容网关
+const String kOpenCodeBaseUrl = 'https://opencode.ai/zen/go/v1';
+
+/// OpenCode 网关要求 chat 请求携带会话头（/models 不需要）；
+/// 保存档案时自动生成一个稳定 UUID。
+const String kOpenCodeSessionHeader = 'x-opencode-session';
+
+/// 生成标准格式 UUID（8-4-4-4-12，M-09：首段曾是 12 位）
+String _uuidHex([int len = 12]) {
+  const chars = '0123456789abcdef';
+  final rnd = math.Random.secure();
+  final sb = StringBuffer();
+  for (var i = 0; i < len; i++) {
+    sb.write(chars[rnd.nextInt(chars.length)]);
+  }
+  return sb.toString();
+}
+
+String generateOpenCodeSessionId() =>
+    '${_uuidHex(8)}-${_uuidHex(4)}-${_uuidHex(4)}-${_uuidHex(4)}-${_uuidHex(12)}';
+
+/// 保存前确保 OpenCode 档案带 x-opencode-session 头（已有则不动）。
+/// M-09：host 与已有 header 名统一按小写比较，不区分大小写。
+String withOpenCodeHeaders(String baseUrl, String extraHeaders) {
+  final host = Uri.tryParse(baseUrl)?.host.toLowerCase() ?? baseUrl.toLowerCase();
+  if (!host.contains('opencode.ai')) return extraHeaders;
+  final parsed = AiEndpoint.parseExtraHeaders(extraHeaders);
+  final hasSession = parsed.keys.any(
+        (k) => k.trim().toLowerCase() == kOpenCodeSessionHeader,
+  );
+  if (hasSession) return extraHeaders;
+  final merged = {...parsed, kOpenCodeSessionHeader: generateOpenCodeSessionId()};
+  return jsonEncode(merged);
+}
 
 /// 接口档案编辑（新增/修改）
 class AiProfileEditPage extends ConsumerStatefulWidget {
@@ -21,6 +61,13 @@ class _AiProfileEditPageState extends ConsumerState<AiProfileEditPage> {
       TextEditingController(text: widget.existing?.baseUrl ?? '');
   late final TextEditingController _apiKey =
       TextEditingController(text: widget.existing?.apiKey ?? '');
+  String _extraHeaders = ''; // 编辑已有档案时保留其额外头
+
+  @override
+  void initState() {
+    super.initState();
+    _extraHeaders = widget.existing?.extraHeaders ?? '';
+  }
 
   @override
   void dispose() {
@@ -37,6 +84,10 @@ class _AiProfileEditPageState extends ConsumerState<AiProfileEditPage> {
     });
   }
 
+  /// 保存前确保 OpenCode 档案带 x-opencode-session 头（已有则不动）
+  String _withOpenCodeHeaders(String baseUrl, String extraHeaders) =>
+      withOpenCodeHeaders(baseUrl, extraHeaders);
+
   bool _saving = false;
 
   Future<void> _save() async {
@@ -49,6 +100,7 @@ class _AiProfileEditPageState extends ConsumerState<AiProfileEditPage> {
           .showSnackBar(const SnackBar(content: Text('名称、接口地址、API Key 都不能为空')));
       return;
     }
+    final extraHeaders = _withOpenCodeHeaders(baseUrl, _extraHeaders);
     _saving = true;
     if (mounted) setState(() {});
     try {
@@ -58,6 +110,7 @@ class _AiProfileEditPageState extends ConsumerState<AiProfileEditPage> {
           name: name,
           baseUrl: baseUrl,
           apiKey: apiKey,
+          extraHeaders: Value(extraHeaders),
           createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
         ));
       } else {
@@ -65,6 +118,7 @@ class _AiProfileEditPageState extends ConsumerState<AiProfileEditPage> {
           name: name,
           baseUrl: baseUrl,
           apiKey: apiKey,
+          extraHeaders: extraHeaders,
         ));
       }
       if (mounted) {
@@ -100,6 +154,11 @@ class _AiProfileEditPageState extends ConsumerState<AiProfileEditPage> {
               _presetChip('DeepSeek', 'https://api.deepseek.com'),
               _presetChip('智谱 GLM', 'https://open.bigmodel.cn/api/paas/v4'),
               _presetChip('OpenAI', 'https://api.openai.com/v1'),
+              _presetChip(
+                'OpenCode',
+                kOpenCodeBaseUrl,
+                note: '自动带会话请求头',
+              ),
             ],
           ),
           const SizedBox(height: 20),
@@ -135,8 +194,9 @@ class _AiProfileEditPageState extends ConsumerState<AiProfileEditPage> {
           const SizedBox(height: 12),
           Text(
             '提示：DeepSeek 的 Key 在 platform.deepseek.com 获取；'
-            '智谱在 bigmodel.cn → API 密钥。任何「OpenAI 兼容」的中转服务'
-            '只要填对应 baseUrl 和 Key 也能用。',
+            '智谱在 bigmodel.cn → API 密钥；OpenCode 在 opencode.ai/auth 获取。'
+            '选 OpenCode 预设会自动补上所需的会话请求头。'
+            '任何「OpenAI 兼容」的中转服务只要填对应 baseUrl 和 Key 也能用。',
             style: TextStyle(
                 fontSize: 12, color: Theme.of(context).colorScheme.outline, height: 1.6),
           ),
@@ -145,9 +205,9 @@ class _AiProfileEditPageState extends ConsumerState<AiProfileEditPage> {
     );
   }
 
-  Widget _presetChip(String label, String baseUrl) {
+  Widget _presetChip(String label, String baseUrl, {String? note}) {
     return ActionChip(
-      label: Text(label),
+      label: Text(note == null ? label : '$label（$note）'),
       onPressed: () => _applyPreset(label, baseUrl),
     );
   }

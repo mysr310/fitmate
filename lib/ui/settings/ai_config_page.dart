@@ -103,18 +103,20 @@ class AiConfigPage extends ConsumerWidget {
                 'DeepSeek': 'deepseek-chat-vision（或官网当前视觉模型名）',
                 '智谱 GLM': 'glm-4.6v / glm-4.5v',
                 'OpenAI': 'gpt-4o / gpt-4o-mini',
+                'OpenCode': 'deepseek-v4-flash-vision-exp 等视觉模型',
               },
             ),
             _SlotCard(
               slotKey: AiSlotService.slotPlan,
-              title: '生成训练计划',
-              desc: '普通文本模型即可',
+              title: '计划 / 食谱生成',
+              desc: '普通文本模型即可；训练计划与每周食谱共用此模型',
               configs: configs,
               slots: slots,
               modelHint: const {
                 'DeepSeek': 'deepseek-chat',
                 '智谱 GLM': 'glm-4.6 / glm-4.5',
                 'OpenAI': 'gpt-4o / gpt-4o-mini',
+                'OpenCode': 'glm-5.3 / kimi-k3 / deepseek-v4-pro 等',
               },
             ),
           ],
@@ -166,13 +168,25 @@ class _SlotCard extends ConsumerStatefulWidget {
 class _SlotCardState extends ConsumerState<_SlotCard> {
   bool _testing = false;
   String? _testResult;
+  bool _fetching = false;
+  List<String> _models = const [];
+  String? _fetchError;
   late final TextEditingController _modelCtrl;
   late String _syncedModel;
+
+  static const _effortOptions = <(String, String)>[
+    ('', '不使用（默认）'),
+    ('low', '低'),
+    ('medium', '中'),
+    ('high', '高'),
+  ];
 
   int? get _profileId =>
       int.tryParse(widget.slots.settings['slot_${widget.slotKey}_profile_id'] ?? '');
 
   String get _storedModel => widget.slots.settings['slot_${widget.slotKey}_model'] ?? '';
+
+  String get _storedEffort => widget.slots.settings['slot_${widget.slotKey}_effort'] ?? '';
 
   @override
   void initState() {
@@ -252,6 +266,39 @@ class _SlotCardState extends ConsumerState<_SlotCard> {
                       'slot_${widget.slotKey}_profile_id',
                       v ?? 0,
                     );
+                // M-02：换接口后旧模型名已失效 —— 同步清空已保存模型名与输入框，
+                // 避免旧供应商模型名打到新接口（404）还被误判为"已配置"
+                await ref
+                    .read(settingsControllerProvider)
+                    .set('slot_${widget.slotKey}_model', '');
+                if (!mounted) return; // L-01：跨异步后先检查
+                setState(() {
+                  _models = const [];
+                  _fetchError = null;
+                  _testResult = null;
+                  _modelCtrl.clear();
+                });
+              },
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              value: _effortOptions.any((o) => o.$1 == _storedEffort)
+                  ? _storedEffort
+                  : '',
+              decoration: const InputDecoration(
+                labelText: '思考强度（reasoning）',
+                isDense: true,
+                helperText: '深度思考更聪明但更慢；不支持该参数的模型会自动降级重试',
+                helperMaxLines: 2,
+              ),
+              items: [
+                for (final (v, label) in _effortOptions)
+                  DropdownMenuItem(value: v, child: Text(label)),
+              ],
+              onChanged: (v) async {
+                await ref
+                    .read(settingsControllerProvider)
+                    .set('slot_${widget.slotKey}_effort', v ?? '');
               },
             ),
             const SizedBox(height: 10),
@@ -269,9 +316,43 @@ class _SlotCardState extends ConsumerState<_SlotCard> {
                     .set('slot_${widget.slotKey}_model', v.trim());
               },
             ),
+            if (_models.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                value: _models.contains(_modelCtrl.text.trim()) ? _modelCtrl.text.trim() : null,
+                decoration: const InputDecoration(
+                  labelText: '从已获取列表中选择',
+                  isDense: true,
+                ),
+                items: [
+                  for (final m in _models)
+                    DropdownMenuItem(value: m, child: Text(m, style: const TextStyle(fontSize: 13))),
+                ],
+                onChanged: (v) async {
+                  if (v == null) return;
+                  _modelCtrl.text = v;
+                  await ref
+                      .read(settingsControllerProvider)
+                      .set('slot_${widget.slotKey}_model', v);
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text('已选择并保存模型：$v')));
+                },
+              ),
+            ],
             const SizedBox(height: 10),
             Row(
               children: [
+                OutlinedButton.icon(
+                  onPressed: _fetching ? null : _fetchModels,
+                  icon: _fetching
+                      ? const SizedBox(
+                          width: 14, height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.cloud_download_outlined, size: 18),
+                  label: const Text('获取模型列表'),
+                ),
+                const SizedBox(width: 8),
                 OutlinedButton.icon(
                   onPressed: _testing ? null : _test,
                   icon: _testing
@@ -297,6 +378,18 @@ class _SlotCardState extends ConsumerState<_SlotCard> {
                 ),
               ],
             ),
+            if (_fetchError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('获取模型失败：$_fetchError',
+                    style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.error)),
+              ),
+            if (_models.isNotEmpty && _fetchError == null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('已获取 ${_models.length} 个模型',
+                    style: TextStyle(fontSize: 12, color: scheme.outline)),
+              ),
             if (_testResult != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -315,6 +408,44 @@ class _SlotCardState extends ConsumerState<_SlotCard> {
     );
   }
 
+  /// 一键获取该槽位所配接口的模型列表（OpenAI 兼容 GET /models）
+  Future<void> _fetchModels() async {
+    final endpoint = widget.slots.endpointFor(widget.slotKey);
+    if (endpoint == null) {
+      setState(() => _fetchError = '请先选择接口');
+      return;
+    }
+    if (endpoint.apiKey.trim().isEmpty) {
+      setState(() => _fetchError = 'API Key 缺失，请先在接口档案里填写');
+      return;
+    }
+    // M-02：请求前记录当前接口 id，回包时接口若已切换则丢弃（避免错配）
+    final requestedProfileId = _profileId;
+    setState(() {
+      _fetching = true;
+      _fetchError = null;
+    });
+    try {
+      final models = await ref.read(aiClientProvider).fetchModels(endpoint);
+      if (!mounted) return;
+      if (_profileId != requestedProfileId) return; // 请求期间已切换接口
+      setState(() {
+        _models = models;
+        if (models.isEmpty) _fetchError = '接口未返回任何模型';
+      });
+    } on AiException catch (e) {
+      if (!mounted) return;
+      if (_profileId != requestedProfileId) return;
+      setState(() => _fetchError = e.message);
+    } catch (e) {
+      if (!mounted) return;
+      if (_profileId != requestedProfileId) return;
+      setState(() => _fetchError = '$e');
+    } finally {
+      if (mounted) setState(() => _fetching = false);
+    }
+  }
+
   Future<void> _test() async {
     final endpoint = widget.slots.endpointFor(widget.slotKey);
     final model = _modelCtrl.text.trim();
@@ -326,6 +457,8 @@ class _SlotCardState extends ConsumerState<_SlotCard> {
       setState(() => _testResult = '✗ 请填写模型名称');
       return;
     }
+    // M-02：请求前记录当前接口，回包时接口已切换则丢弃结果
+    final requestedProfileId = _profileId;
     setState(() {
       _testing = true;
       _testResult = null;
@@ -334,12 +467,15 @@ class _SlotCardState extends ConsumerState<_SlotCard> {
       final client = ref.read(aiClientProvider);
       final reply = await client.ping(endpoint, model);
       if (!mounted) return; // 请求期间页面可能已被关闭
+      if (_profileId != requestedProfileId) return;
       setState(() => _testResult = '✓ 连接成功，模型回复：${reply.length > 40 ? reply.substring(0, 40) : reply}');
     } on AiException catch (e) {
       if (!mounted) return;
+      if (_profileId != requestedProfileId) return;
       setState(() => _testResult = '✗ ${e.message}');
     } catch (e) {
       if (!mounted) return;
+      if (_profileId != requestedProfileId) return;
       setState(() => _testResult = '✗ $e');
     } finally {
       if (mounted) setState(() => _testing = false);

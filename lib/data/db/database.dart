@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
+import '../equipment_seed.dart';
+
 part 'database.g.dart';
 
 /// ==================== 表定义 ====================
@@ -28,6 +30,9 @@ class AiConfigs extends Table {
   TextColumn get name => text()();
   TextColumn get baseUrl => text()(); // 例: https://api.deepseek.com
   TextColumn get apiKey => text()();
+  /// 额外请求头（JSON 对象字符串，如 OpenCode 需要 x-opencode-session）。
+  /// v2 新增列；空串表示无额外头。
+  TextColumn get extraHeaders => text().withDefault(const Constant(''))();
   IntColumn get createdAt => integer()();
 }
 
@@ -148,6 +153,29 @@ class Backups extends Table {
   IntColumn get createdAt => integer()();
 }
 
+/// 每周食谱（一周一条，weekStart 唯一；历史周保留）
+class MealPlans extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get weekStart => text().unique()(); // 该周周一 yyyy-MM-dd
+  IntColumn get createdAt => integer()(); // epoch seconds
+  RealColumn get baseWeightKg => real()(); // 生成时依据的最近体重
+  RealColumn get targetKcal => real().nullable()(); // 生成时参考的每日热量目标
+  TextColumn get contentJson => text()(); // MealPlanContent.toJson
+  TextColumn get source => text().withDefault(const Constant('ai'))();
+}
+
+/// 器材库（内置种子 + 可能的用户扩展；名称不设唯一约束避免恢复冲突）
+class EquipmentItems extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text()();
+  TextColumn get category => text()(); // 自由重量 / 固定器械 / 有氧心肺 / 小件辅助 / 徒手
+  TextColumn get emoji => text().withDefault(const Constant(''))(); // 列表小图标/图片缺失兜底
+  TextColumn get image => text().withDefault(const Constant(''))(); // 资产图片路径，如 assets/equipment/x.jpg
+  TextColumn get usage => text().withDefault(const Constant(''))(); // 使用教程
+  TextColumn get mistakes => text().withDefault(const Constant(''))(); // 常见错误
+  TextColumn get aliases => text().withDefault(const Constant(''))(); // 逗号分隔别名
+}
+
 /// ==================== 数据库 ====================
 
 @DriftDatabase(tables: [
@@ -163,6 +191,8 @@ class Backups extends Table {
   FoodEntries,
   WeightLogs,
   Backups,
+  MealPlans,
+  EquipmentItems,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase({QueryExecutor? executor})
@@ -178,7 +208,19 @@ class AppDatabase extends _$AppDatabase {
         );
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onUpgrade: (m, from, to) async {
+          // v2：接口档案加 extraHeaders 列；新增食谱表与器材表
+          if (from < 2) {
+            await m.addColumn(aiConfigs, aiConfigs.extraHeaders);
+            await m.createTable(mealPlans);
+            await m.createTable(equipmentItems);
+          }
+        },
+      );
 
   // ---------- 设置 ----------
   Future<String?> getSetting(String key) async {
@@ -300,7 +342,12 @@ class AppDatabase extends _$AppDatabase {
 
   // ---------- 训练计划 ----------
   Stream<WorkoutPlan?> watchActivePlan() =>
-      (select(workoutPlans)..where((p) => p.isActive.equals(true))).watchSingleOrNull();
+      // L-09：limit(1) 兜底 —— 异常数据出现多个激活计划时不至于让首页进错误流
+      (select(workoutPlans)
+            ..where((p) => p.isActive.equals(true))
+            ..orderBy([(p) => OrderingTerm.desc(p.createdAt)])
+            ..limit(1))
+          .watchSingleOrNull();
 
   Future<WorkoutPlan?> getActivePlan() async {
     final list = await (select(workoutPlans)..where((p) => p.isActive.equals(true))).get();
@@ -486,6 +533,86 @@ class AppDatabase extends _$AppDatabase {
 
   Future<int> deleteBackupRecord(int id) =>
       (delete(backups)..where((b) => b.id.equals(id))).go();
+
+  // ---------- 每周食谱 ----------
+
+  Stream<MealPlan?> watchMealPlan(String weekStart) =>
+      (select(mealPlans)..where((m) => m.weekStart.equals(weekStart))).watchSingleOrNull();
+
+  Future<MealPlan?> getMealPlan(String weekStart) =>
+      (select(mealPlans)..where((m) => m.weekStart.equals(weekStart))).getSingleOrNull();
+
+  /// 按 weekStart 覆盖写入（重复生成本周食谱 = 更新该行；历史周自然保留）
+  Future<int> upsertMealPlan(MealPlansCompanion c) => into(mealPlans).insert(
+        c,
+        onConflict: DoUpdate(
+          (_) => MealPlansCompanion.insert(
+            weekStart: c.weekStart.value,
+            createdAt: c.createdAt.value,
+            baseWeightKg: c.baseWeightKg.value,
+            contentJson: c.contentJson.value,
+            targetKcal: c.targetKcal,
+            source: c.source,
+          ),
+          target: [mealPlans.weekStart],
+        ),
+      );
+
+  Stream<List<MealPlan>> watchMealPlanHistory({int limit = 12}) =>
+      (select(mealPlans)..orderBy([(m) => OrderingTerm.desc(m.weekStart)])..limit(limit)).watch();
+
+  Future<int> deleteMealPlan(int id) =>
+      (delete(mealPlans)..where((m) => m.id.equals(id))).go();
+
+  // ---------- 器材库 ----------
+
+  Stream<List<EquipmentItem>> watchEquipment({String? query, String? category}) {
+    final sel = select(equipmentItems);
+    final q = query?.trim() ?? '';
+    if (q.isNotEmpty) {
+      // 名称或别名包含关键字
+      sel.where((e) => e.name.like('%$q%') | e.aliases.like('%$q%'));
+    }
+    if (category != null && category.isNotEmpty) {
+      sel.where((e) => e.category.equals(category));
+    }
+    sel.orderBy([(e) => OrderingTerm(expression: e.name)]);
+    return sel.watch();
+  }
+
+  Future<List<EquipmentItem>> getEquipmentAll() => select(equipmentItems).get();
+
+  Future<int> equipmentCount() async {
+    return equipmentItems.count().getSingle();
+  }
+
+  Future<int> addEquipmentItem(EquipmentItemsCompanion c) => into(equipmentItems).insert(c);
+
+  /// 按名称幂等补种内置器材：缺哪件补哪件。
+  /// 首次启动全量写入；恢复备份后只补被清掉/缺失的内置条目，不覆盖用户数据。
+  Future<void> ensureEquipmentSeeded() async {
+    final rows = await select(equipmentItems).get();
+    final names = {for (final r in rows) r.name};
+    final missing = kEquipmentSeed.where((s) => !names.contains(s.name)).toList();
+    if (missing.isEmpty) return;
+    await batch((b) {
+      b.insertAll(
+        equipmentItems,
+        [
+          for (final s in missing)
+            EquipmentItemsCompanion.insert(
+              name: s.name,
+              category: s.category,
+              emoji: Value(s.emoji),
+              image: Value(s.image),
+              usage: Value(s.usage),
+              mistakes: Value(s.mistakes),
+              aliases: Value(s.aliases),
+            ),
+        ],
+      );
+    });
+  }
 }
 
 /// 计划插入用的中间结构（服务层 → 数据库）

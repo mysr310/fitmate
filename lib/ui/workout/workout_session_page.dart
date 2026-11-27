@@ -51,6 +51,7 @@ class _ExerciseState {
 
 class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
   List<_ExerciseState>? _items;
+  String? _loadError; // L-07：加载失败的错误态
   Timer? _timer;
   DateTime? _startedAt;
   String _feeling = '刚好';
@@ -67,9 +68,18 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
   }
 
   Future<void> _load() async {
-    final plan = await ref.read(databaseProvider).getExercisesOfDay(widget.dayId);
-    if (!mounted) return; // 加载期间页面可能已被关闭
-    setState(() => _items = plan.map(_ExerciseState.new).toList());
+    try {
+      final plan = await ref.read(databaseProvider).getExercisesOfDay(widget.dayId);
+      if (!mounted) return; // 加载期间页面可能已被关闭
+      setState(() => _items = plan.map(_ExerciseState.new).toList());
+    } catch (e) {
+      // L-07：加载失败不再永远转圈，给出可重试的错误态
+      if (!mounted) return;
+      setState(() {
+        _loadError = '$e';
+        _items = const [];
+      });
+    }
   }
 
   @override
@@ -93,7 +103,7 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
 
   Future<void> _finish() async {
     if (_items == null || _saving) return; // B9：保存锁防止重复写入
-    final anyDone = _items!.any((i) => i.doneCount > 0);
+    final anyDone = _items!.any((i) => i.done || i.doneCount > 0); // M-08：整项勾选也算有效记录
     if (!anyDone) {
       final quit = await showDialog<bool>(
         context: context,
@@ -227,24 +237,47 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
           ),
         ],
       ),
-      body: items == null
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.only(bottom: 100, top: 4),
-              children: [
-                LinearProgressIndicator(
-                  value: _totalExercises == 0 ? 0 : _doneExercises / _totalExercises,
-                  minHeight: 6,
+      body: _loadError != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('加载失败：$_loadError', textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: () {
+                        setState(() {
+                          _loadError = null;
+                          _items = null;
+                        });
+                        _load();
+                      },
+                      child: const Text('重试'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 4),
-                for (final item in items)
-                  _ExerciseCard(
-                    item: item,
-                    onChanged: () {
-                      if (mounted) setState(() {});
-                    },
-                  ),
-              ],
+              ),
+            )
+          : items == null
+              ? const Center(child: CircularProgressIndicator())
+              : ListView(
+                  padding: const EdgeInsets.only(bottom: 100, top: 4),
+                  children: [
+                    LinearProgressIndicator(
+                      value: _totalExercises == 0 ? 0 : _doneExercises / _totalExercises,
+                      minHeight: 6,
+                    ),
+                    const SizedBox(height: 4),
+                    for (final item in items)
+                      _ExerciseCard(
+                        item: item,
+                        onChanged: () {
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                  ],
             ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _finish,

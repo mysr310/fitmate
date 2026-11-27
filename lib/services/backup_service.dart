@@ -17,7 +17,9 @@ class BackupService {
 
   final AppDatabase db;
 
-  static const int version = 1;
+  static const int version = 2;
+  /// 兼容读取的备份版本（v1 = 1.0.0 时代的备份，无食谱/器材表）
+  static const List<int> supportedVersions = [1, 2];
   static const String manualPrefix = '健身备份_';
   static const String autoPrefix = '自动备份_';
   static const String ext = '.fitbak';
@@ -52,17 +54,20 @@ class BackupService {
     });
   }
 
-  /// R4-N7：应用启动时清理历史崩溃残留的暂存目录
+  /// R4-N7：应用启动时清理历史崩溃残留的暂存目录。
+  /// M-07：纳入服务级互斥，避免与正在进行的恢复/自动备份竞态。
   Future<void> cleanupStaging() async {
-    try {
-      _docs = _baseDirOverride ?? await getApplicationDocumentsDirectory();
-      final staging = Directory(p.join(_docs.path, 'food_photos_staging'));
-      if (await staging.exists()) {
-        await staging.delete(recursive: true);
+    await _withLock(() async {
+      try {
+        _docs = _baseDirOverride ?? await getApplicationDocumentsDirectory();
+        final staging = Directory(p.join(_docs.path, 'food_photos_staging'));
+        if (await staging.exists()) {
+          await staging.delete(recursive: true);
+        }
+      } catch (_) {
+        // path_provider 在 Web 冒烟环境会抛 MissingPluginException，静默即可
       }
-    } catch (_) {
-      // path_provider 在 Web 冒烟环境会抛 MissingPluginException，静默即可
-    }
+    });
   }
 
   Future<Directory> get backupDir async {
@@ -97,6 +102,8 @@ class BackupService {
         'foods': await db.select(db.foods).get(),
         'food_entries': await db.select(db.foodEntries).get(),
         'weight_logs': await db.select(db.weightLogs).get(),
+        'meal_plans': await db.select(db.mealPlans).get(),
+        'equipment_items': await db.select(db.equipmentItems).get(),
       };
     });
     final payload = {
@@ -107,7 +114,9 @@ class BackupService {
         for (final e in tables.entries)
           e.key: [
             for (final row in e.value)
-              e.key == 'ai_configs' ? (row.toJson()..['apiKey'] = '') : row.toJson(),
+              e.key == 'ai_configs'
+                  ? _sanitizeAiConfigRow(row.toJson())
+                  : row.toJson(),
           ],
       },
     };
@@ -245,12 +254,13 @@ class BackupService {
     }
     if (payload == null) throw Exception('备份包缺少数据文件');
     if (payload['app'] != 'fitmate') throw Exception('这不是健身管家的备份文件');
-    if (payload['version'] != version) {
-      throw Exception('备份版本不兼容（v${payload['version']}，当前 v$version）');
+    final ver = payload['version'];
+    if (ver is! int || !supportedVersions.contains(ver)) {
+      throw Exception('备份版本不兼容（v$ver，当前支持 v${supportedVersions.join('/')}）');
     }
     final tables = payload['tables'];
     if (tables is! Map<String, dynamic>) throw Exception('备份数据损坏');
-    _validateTables(tables);
+    _validateTables(tables, ver);
     return (payload: payload, photos: photos);
   }
 
@@ -270,15 +280,104 @@ class BackupService {
     'weight_logs',
   ];
 
-  void _validateTables(Map<String, dynamic> tables) {
-    for (final name in _requiredTables) {
+  /// v2 新增表（v1 备份里没有，恢复时按空表处理）
+  static const List<String> _v2Tables = [
+    'meal_plans',
+    'equipment_items',
+  ];
+
+  /// M-06 行级校验：每张表非空必填键（列类 fromJson 对缺失键会直接抛 TypeError）
+  static const Map<String, List<String>> _requiredRowKeys = {
+    'profiles': [
+      'id', 'name', 'sex', 'age', 'heightCm', 'weightKg',
+      'activityLevel', 'goal', 'proteinPerKg', 'equipmentNote',
+      'onboardingDone', 'createdAt',
+    ],
+    'ai_configs': ['id', 'name', 'baseUrl', 'apiKey', 'createdAt'],
+    'settings': ['key', 'value'],
+    'workout_plans': ['id', 'name', 'source', 'isActive', 'createdAt'],
+    'plan_days': ['id', 'planId', 'weekday', 'isRest', 'title', 'note'],
+    'plan_exercises': [
+      'id', 'dayId', 'name', 'sets', 'reps', 'restSeconds', 'note', 'orderIdx',
+    ],
+    'workout_logs': ['id', 'date', 'dayTitle', 'startedAt', 'feeling', 'note'],
+    'exercise_logs': [
+      'id', 'workoutLogId', 'name', 'plannedSets', 'plannedReps',
+      'doneSets', 'doneReps', 'done', 'note', 'orderIdx',
+    ],
+    'foods': [
+      'id', 'name', 'kcal100', 'protein100', 'fat100', 'carb100',
+      'servingDesc', 'useCount', 'lastUsedAt',
+    ],
+    'food_entries': [
+      'id', 'date', 'mealType', 'name', 'kcal', 'proteinG', 'fatG',
+      'carbG', 'source', 'photoPath', 'createdAt',
+    ],
+    'weight_logs': ['id', 'date', 'weightKg', 'note'],
+    'meal_plans': ['id', 'weekStart', 'createdAt', 'baseWeightKg', 'contentJson', 'source'],
+    'equipment_items': [
+      'id', 'name', 'category', 'emoji', 'image', 'usage', 'mistakes', 'aliases',
+    ],
+  };
+
+  /// M-06：必须是数字的键（备份里出现字符串/null 时友好报错而非 TypeError）
+  static const Map<String, List<String>> _numericRowKeys = {
+    'profiles': ['id', 'age', 'heightCm', 'weightKg', 'proteinPerKg', 'createdAt'],
+    'ai_configs': ['id', 'createdAt'],
+    'workout_plans': ['id', 'createdAt'],
+    'plan_days': ['id', 'planId', 'weekday'],
+    'plan_exercises': ['id', 'dayId', 'sets', 'restSeconds', 'orderIdx'],
+    'workout_logs': ['id', 'startedAt'],
+    'exercise_logs': ['id', 'workoutLogId', 'plannedSets', 'doneSets', 'orderIdx'],
+    'foods': ['id', 'kcal100', 'protein100', 'fat100', 'carb100', 'useCount', 'lastUsedAt'],
+    'food_entries': ['id', 'mealType', 'kcal', 'proteinG', 'fatG', 'carbG', 'createdAt'],
+    'weight_logs': ['id', 'weightKg'],
+    'meal_plans': ['id', 'createdAt', 'baseWeightKg'],
+    'equipment_items': ['id'],
+  };
+
+  /// epoch 秒的合理上限（2100 年）
+  static const int _maxEpochSeconds = 4102444800;
+
+  void _validateTables(Map<String, dynamic> tables, int version) {
+    final required = [
+      ..._requiredTables,
+      if (version >= 2) ..._v2Tables,
+    ];
+    for (final name in required) {
       final v = tables[name];
       if (v is! List) {
         throw Exception('备份数据损坏：表 "$name" 缺失或格式不正确');
       }
-      for (final row in v) {
+      final rowRequired = _requiredRowKeys[name] ?? const <String>[];
+      final rowNumeric = _numericRowKeys[name] ?? const <String>[];
+      for (var i = 0; i < v.length; i++) {
+        final row = v[i];
         if (row is! Map) {
           throw Exception('备份数据损坏：表 "$name" 中存在非对象行');
+        }
+        for (final k in rowRequired) {
+          if (!row.containsKey(k)) {
+            throw Exception(
+                '备份数据损坏：表 "$name" 第 ${i + 1} 行缺少字段 "$k"，文件可能被改动过');
+          }
+        }
+        for (final k in rowNumeric) {
+          final val = row[k];
+          if (val is! num || val.isNaN || val.isInfinite) {
+            throw Exception(
+                '备份数据损坏：表 "$name" 第 ${i + 1} 行字段 "$k" 不是有效数字');
+          }
+        }
+        // 时间戳合理性（epoch 秒）：越界值会让 UI 在 fromMillisecondsSinceEpoch 崩溃
+        for (final k in const ['createdAt', 'startedAt', 'completedAt', 'lastUsedAt']) {
+          final val = row[k];
+          if (val is num &&
+              (val < 0 || val > _maxEpochSeconds) &&
+              rowRequired.contains(k)) {
+            throw Exception(
+                '备份数据损坏：表 "$name" 第 ${i + 1} 行时间戳 "$k" 超出合理范围');
+          }
         }
       }
     }
@@ -301,6 +400,25 @@ class BackupService {
     required Map<String, List<int>> photos,
     required bool overwrite,
   }) async {
+    // L-08：公共入口也可能绕过 parseBackup 被直接调用，这里做一次结构性复检。
+    // 只检查"已出现的表"的行结构（完全缺失的表按空表恢复），
+    // 行级键校验在 parseBackup 主流程完成，避免误伤合法的精简 payload。
+    final ver = payload['version'];
+    if (ver is int && supportedVersions.contains(ver)) {
+      final tablesCheck = payload['tables'];
+      if (tablesCheck is Map<String, dynamic>) {
+        for (final e in tablesCheck.entries) {
+          final v = e.value;
+          if (v is List) {
+            for (final row in v) {
+              if (row is! Map) {
+                throw Exception('备份数据损坏：表 "${e.key}" 中存在非对象行');
+              }
+            }
+          }
+        }
+      }
+    }
     final tables = payload['tables'] as Map<String, dynamic>;
 
     // 照片先写进暂存目录，数据库提交成功后再换入正式目录；
@@ -322,10 +440,13 @@ class BackupService {
     }
 
     // ---------- 第一阶段：数据库事务（失败 = 一切保持原状） ----------
-    final Map<String, int> counts;
+    final ({Map<String, int> counts, Map<String, List<int>> photoRefs}) txResult;
     try {
-      counts = await db.transaction(() async {
+      txResult = await db.transaction(() async {
         final counts = <String, int>{};
+        // 记录本次恢复插入的、引用了备份照片的饮食条目 id：
+        // 合并模式下照片文件名冲突会被重命名，照片落位后需要回写新文件名（L）
+        final photoRefs = <String, List<int>>{};
 
         if (overwrite) {
           await db.delete(db.exerciseLogs).go();
@@ -336,6 +457,8 @@ class BackupService {
           await db.delete(db.foodEntries).go();
           await db.delete(db.foods).go();
           await db.delete(db.weightLogs).go();
+          await db.delete(db.mealPlans).go();
+          await db.delete(db.equipmentItems).go();
           await db.delete(db.profiles).go();
           await db.delete(db.aiConfigs).go();
           await db.delete(db.settings).go();
@@ -355,10 +478,14 @@ class BackupService {
         }
 
         // AI 接口（导出时 Key 已置空）
+        // v1 旧备份的行没有 extraHeaders 键（v2 才新增的列），
+        // fromJson 对缺失键会空值崩溃 → 恢复前补上默认值（兼容 v1 关键修复）
         final ai = _listOf(tables['ai_configs']);
         for (final j in ai) {
+          final row = Map<String, dynamic>.from(j);
+          row.putIfAbsent('extraHeaders', () => '');
           await db.into(db.aiConfigs).insert(
-                AiConfig.fromJson(Map<String, dynamic>.from(j)),
+                AiConfig.fromJson(row),
                 mode: overwrite ? InsertMode.insertOrReplace : InsertMode.insertOrIgnore,
               );
         }
@@ -428,7 +555,7 @@ class BackupService {
         }
         counts['foods'] = foods.length;
 
-        // 体重（按日期 upsert；日期格式非法的行直接跳过，B10）
+        // 体重（覆盖=按日期替换；合并=已存在跳过，保留本机较新数据，H-02）
         final dateRe = RegExp(r'^\d{4}-\d{2}-\d{2}$');
         final weights = _listOf(tables['weight_logs']);
         var weightCount = 0;
@@ -438,7 +565,13 @@ class BackupService {
           if (overwrite) {
             await db.into(db.weightLogs).insert(w, mode: InsertMode.insertOrReplace);
           } else {
-            await db.upsertWeight(w.date, w.weightKg, note: w.note);
+            final existing = await db.getWeightOn(w.date);
+            if (existing != null) continue; // 合并模式：本机已有该日体重 → 保留本机
+            await db.into(db.weightLogs).insert(WeightLogsCompanion.insert(
+                  date: w.date,
+                  weightKg: w.weightKg,
+                  note: Value(w.note),
+                ));
           }
           weightCount++;
         }
@@ -498,7 +631,7 @@ class BackupService {
         for (final j in entries) {
           final e = FoodEntry.fromJson(Map<String, dynamic>.from(j));
           if (!dateRe.hasMatch(e.date)) continue;
-          await db.into(db.foodEntries).insert(FoodEntriesCompanion.insert(
+          final newId = await db.into(db.foodEntries).insert(FoodEntriesCompanion.insert(
                 date: e.date,
                 mealType: e.mealType.clamp(0, 3),
                 name: e.name,
@@ -511,6 +644,13 @@ class BackupService {
                 photoPath: Value(e.photoPath),
                 createdAt: e.createdAt,
               ));
+          // 引用了备份照片的条目登记 id，供合并恢复改名后回写（L）
+          if (e.photoPath.isNotEmpty) {
+            final base = e.photoPath.replaceAll('\\', '/').split('/').last;
+            if (photos.containsKey(base)) {
+              photoRefs.putIfAbsent(base, () => []).add(newId);
+            }
+          }
           entryCount++;
         }
         counts['food_entries'] = entryCount;
@@ -553,6 +693,57 @@ class BackupService {
         }
         counts['workout_logs'] = logs.length;
 
+        // 每周食谱（v1 备份无此表 → 空表跳过；weekStart 非法行跳过；
+        // 合并模式已存在同周食谱 → 跳过，保留本机数据，H-02）
+        final meals = _listOf(tables['meal_plans']);
+        var mealCount = 0;
+        for (final j in meals) {
+          final m = MealPlan.fromJson(Map<String, dynamic>.from(j));
+          if (!dateRe.hasMatch(m.weekStart)) continue;
+          if (!overwrite) {
+            final existing = await db.getMealPlan(m.weekStart);
+            if (existing != null) continue;
+          }
+          await db.upsertMealPlan(MealPlansCompanion.insert(
+            weekStart: m.weekStart,
+            createdAt: m.createdAt,
+            baseWeightKg: m.baseWeightKg,
+            contentJson: m.contentJson,
+            targetKcal: Value(m.targetKcal),
+            source: Value(m.source),
+          ));
+          mealCount++;
+        }
+        counts['meal_plans'] = mealCount;
+
+        // 器材库（按名称合并；overwrite 时已清空 → 全量写入；
+        // 完成后保证内置种子存在，器材库永远不会是空的）
+        final equips = _listOf(tables['equipment_items']);
+        final seenEquip = <String>{};
+        var equipCount = 0;
+        for (final j in equips) {
+          final e = EquipmentItem.fromJson(Map<String, dynamic>.from(j));
+          if (e.name.isEmpty || !seenEquip.add(e.name)) continue;
+          final existing = await (db.select(db.equipmentItems)
+                ..where((x) => x.name.equals(e.name))
+                ..limit(1))
+              .getSingleOrNull();
+          if (existing == null) {
+            await db.addEquipmentItem(EquipmentItemsCompanion.insert(
+              name: e.name,
+              category: e.category.isEmpty ? '小件辅助' : e.category,
+              emoji: Value(e.emoji),
+              image: Value(e.image),
+              usage: Value(e.usage),
+              mistakes: Value(e.mistakes),
+              aliases: Value(e.aliases),
+            ));
+            equipCount++;
+          }
+        }
+        await db.ensureEquipmentSeeded();
+        counts['equipment_items'] = equipCount;
+
         // B10：激活计划只保留一份（多个激活会让 watchActivePlan 断言失败）
         final actives = await (db.select(db.workoutPlans)
               ..where((p) => p.isActive.equals(true))
@@ -562,7 +753,7 @@ class BackupService {
           await (db.update(db.workoutPlans)..where((p) => p.id.equals(actives[i].id)))
               .write(const WorkoutPlansCompanion(isActive: Value(false)));
         }
-        return counts;
+        return (counts: counts, photoRefs: photoRefs);
       });
     } catch (e) {
       // DB 恢复失败：清理暂存目录，正式照片目录保持原状
@@ -599,7 +790,8 @@ class BackupService {
         }
       } else if (photos.isNotEmpty) {
         // N1 合并恢复：绝不清空本机照片目录，只把备份照片并入；
-        // 文件名冲突时生成唯一名，本机原有照片不受影响
+        // 文件名冲突时生成唯一名，本机原有照片不受影响；
+        // 冲突改名后回写本次恢复条目的 photoPath（L：引用与文件必须一致）
         if (!await photoDir.exists()) await photoDir.create(recursive: true);
         for (final e in photos.entries) {
           final safeName = p.basename(e.key);
@@ -614,9 +806,22 @@ class BackupService {
             dst = File(p.join(photoDir.path, '${stem}-r$attempt.jpg'));
           }
           await src.rename(dst.path);
+          final refs = txResult.photoRefs[safeName];
+          if (refs != null && refs.isNotEmpty && p.basename(dst.path) != safeName) {
+            // photoPath 约定存相对路径（food_photos/xxx.jpg），与 PhotoStore 一致
+            final newRel = 'food_photos/${p.basename(dst.path)}';
+            for (final id in refs) {
+              try {
+                await (db.update(db.foodEntries)..where((x) => x.id.equals(id)))
+                    .write(FoodEntriesCompanion(photoPath: Value(newRel)));
+              } catch (_) {
+                // 单条回写失败不阻断整体恢复；照片仍在暂存清理前可用
+              }
+            }
+          }
         }
       }
-      return RestoreSummary(counts: counts, photos: photos.length);
+      return RestoreSummary(counts: txResult.counts, photos: photos.length);
     } finally {
       if (await staging.exists()) {
         await staging.delete(recursive: true);
@@ -625,6 +830,40 @@ class BackupService {
   }
 
   List<dynamic> _listOf(dynamic v) => v is List ? v : const [];
+
+  /// 导出时剥离接口档案中的敏感信息：API Key + 请求头里的凭证类字段（L-08）。
+  /// 保持承诺「备份文件不含 Key」。
+  static const _sensitiveHeaderKeys = {
+    'authorization',
+    'proxy-authorization',
+    'x-api-key',
+    'cookie',
+    'set-cookie',
+  };
+
+  Map<String, dynamic> _sanitizeAiConfigRow(Map<String, dynamic> row) {
+    final out = Map<String, dynamic>.from(row);
+    out['apiKey'] = '';
+    final raw = out['extraHeaders'];
+    if (raw is String && raw.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          out['extraHeaders'] = jsonEncode({
+            for (final e in decoded.entries)
+              if (!_sensitiveHeaderKeys.contains(
+                  '${e.key}'.trim().toLowerCase()))
+                '${e.key}': '${e.value}',
+          });
+        } else {
+          out['extraHeaders'] = '';
+        }
+      } catch (_) {
+        out['extraHeaders'] = '';
+      }
+    }
+    return out;
+  }
 }
 
 class RestoreSummary {
@@ -641,6 +880,8 @@ class RestoreSummary {
     if ((counts['workout_logs'] ?? 0) > 0) buf.write('训练 ${counts['workout_logs']} 次 ');
     if ((counts['weight_logs'] ?? 0) > 0) buf.write('体重 ${counts['weight_logs']} 条 ');
     if ((counts['foods'] ?? 0) > 0) buf.write('食物库 ${counts['foods']} 项 ');
+    if ((counts['meal_plans'] ?? 0) > 0) buf.write('食谱 ${counts['meal_plans']} 份 ');
+    if ((counts['equipment_items'] ?? 0) > 0) buf.write('器材 ${counts['equipment_items']} 项 ');
     if ((counts['ai_configs'] ?? 0) > 0) buf.write('AI接口 ${counts['ai_configs']} 个 ');
     if (photos > 0) buf.write('照片 $photos 张');
     return buf.toString().isEmpty ? '无数据' : buf.toString().trim();

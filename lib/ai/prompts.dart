@@ -57,5 +57,44 @@ class Prompts {
 - 近期体重趋势：$weightTrend
 ${preference.isNotEmpty ? '- 用户补充要求：$preference' : ''}
 请制定这份一周计划。''';
-  }
+}
+
+// ---------- 每周食谱 ----------
+
+static String mealPlanSystem = '''
+你是注册营养师，根据用户的身体数据、每日热量目标与一周训练安排，制定一周（周一到周日）的每日食谱。
+输出严格 JSON（不要 markdown），格式：
+{"title":"本周食谱","target_kcal":每日热量目标,"days":[{"weekday":1,"meals":[{"type":"breakfast","time":"07:30","items":[{"name":"食物名","grams":克数,"kcal":该份热量}],"kcal":该餐总热量,"note":"一句话做法或提示"}],"kcal":当日总热量}],"tips":"一周采购与执行建议（1-3句）"}
+要求：
+- weekday 用 1-7 表示周一到周日，7 天必须完整出现；
+- 每天 meals 必须含 type 分别为 breakfast、lunch、dinner 的三餐；训练日再加一个 type 为 snack 的加餐，休息日加餐可选；
+- time 用 24 小时制 HH:mm：早餐 6:30-8:00、午餐 11:30-13:00、晚餐 17:30-19:30、加餐 10:00-16:00；
+- 每餐 items 2-5 种常见中式家常食材，给出 grams 与该份 kcal；各 item kcal 之和等于该餐 kcal；
+- 训练日主食碳水适当增加、休息日适当减少；每天 kcal 与 target_kcal 偏差不超过 10%；
+- 每天蛋白质总量接近给出的蛋白质目标；做法简单、普通人能在家完成，不依赖代餐或稀有食材；
+- 使用简体中文。''';
+
+static String mealPlanUserContext({
+  required String sex,
+  required int age,
+  required double heightCm,
+  required double weightKg,
+  required double? targetWeightKg,
+  required String goalLabel,
+  required double kcalTarget,
+  required double proteinTarget,
+  required String weightTrend,
+  required String trainingSummary,
+  required String preference,
+}) {
+  return '''
+用户资料：
+- 性别：$sex，年龄：$age 岁，身高：${heightCm.toStringAsFixed(0)}cm，体重：${weightKg.toStringAsFixed(1)}kg${targetWeightKg != null ? '，目标体重：${targetWeightKg.toStringAsFixed(1)}kg' : ''}
+- 目标：$goalLabel
+- 每日热量目标：${kcalTarget.toStringAsFixed(0)} 千卡；每日蛋白质目标：${proteinTarget.toStringAsFixed(0)} 克
+- 近期体重趋势：$weightTrend
+- 本周训练安排：$trainingSummary
+${preference.isNotEmpty ? '- 用户补充要求：$preference' : ''}
+请以最近一次体重为基准制定这份一周食谱。''';
+}
 }

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 /// AI 接口档案的轻量引用（避免 UI 层依赖数据库对象）
@@ -5,14 +7,40 @@ class AiEndpoint {
   final String name;
   final String baseUrl;
   final String apiKey;
+  /// 附加请求头（如 OpenCode 需要 x-opencode-session）
+  final Map<String, String> extraHeaders;
 
-  const AiEndpoint({required this.name, required this.baseUrl, required this.apiKey});
+  const AiEndpoint({
+    required this.name,
+    required this.baseUrl,
+    required this.apiKey,
+    this.extraHeaders = const {},
+  });
 
-  factory AiEndpoint.fromJson(Map<String, dynamic> j) => AiEndpoint(
+  /// [extraHeadersJson] 为接口档案里存的 JSON 对象字符串（空串 = 无）
+  /// L-12：兼容驼峰（AiConfig.toJson 的键）与 snake_case 两种写法
+  factory AiEndpoint.fromJson(Map<String, dynamic> j, {String extraHeadersJson = ''}) =>
+      AiEndpoint(
         name: (j['name'] ?? '') as String,
-        baseUrl: (j['base_url'] ?? '') as String,
-        apiKey: (j['api_key'] ?? '') as String,
+        baseUrl: '${j['base_url'] ?? j['baseUrl'] ?? ''}',
+        apiKey: '${j['api_key'] ?? j['apiKey'] ?? ''}',
+        extraHeaders: parseExtraHeaders(extraHeadersJson),
       );
+
+  /// 解析档案中的额外请求头 JSON；非法内容返回空表（不致命）
+  static Map<String, String> parseExtraHeaders(String json) {
+    if (json.trim().isEmpty) return const {};
+    try {
+      final v = jsonDecode(json);
+      if (v is Map) {
+        return {
+          for (final e in v.entries)
+            if (e.value != null) '${e.key}': '${e.value}',
+        };
+      }
+    } catch (_) {}
+    return const {};
+  }
 }
 
 /// 单条消息（content 为 String 或 part 列表）
@@ -101,14 +129,20 @@ class AiClient {
     double temperature = 0.7,
     int? maxTokens,
     int timeoutSeconds = 120,
+    /// 思考强度：null 不发送；'low'/'medium'/'high'/'max' 作为
+    /// reasoning_effort 字段发送（OpenAI 兼容；供应商不支持时请设为不发送）
+    String? reasoningEffort,
   }) async {
     final url = '${_trimSlash(endpoint.baseUrl)}/chat/completions';
     final body = <String, dynamic>{
       'model': model,
       'messages': messages.map((m) => m.toJson()).toList(),
-      'temperature': temperature,
       'stream': false,
+      // M-05：reasoning 模型（o 系列等）常以 400 拒绝自定义 temperature，
+      // 开思考强度时直接省略（使用服务端默认值），比注定失败的请求更省一次重试
+      if (reasoningEffort == null) 'temperature': temperature,
       'max_tokens': ?maxTokens,
+      'reasoning_effort': ?reasoningEffort,
     };
     if (jsonMode) body['response_format'] = {'type': 'json_object'};
 
@@ -116,6 +150,7 @@ class AiClient {
       headers: {
         'Authorization': 'Bearer ${endpoint.apiKey}',
         'Content-Type': 'application/json',
+        ...endpoint.extraHeaders,
       },
       connectTimeout: const Duration(seconds: 15),
       sendTimeout: const Duration(seconds: 60),
@@ -126,25 +161,36 @@ class AiClient {
       final resp = await _dio.post<Map<String, dynamic>>(url, data: body, options: options);
       return _extractContent(resp.data);
     } on DioException catch (e) {
-      // 部分服务不支持 response_format，仅对 400/422 且错误体明确提及
-      // response_format/json 时降级重试一次；其他 400/422（图片过大、上下文
-      // 超限等）重试只是重复计费。重试失败时优先抛出首次错误（A1）。
       final code = e.response?.statusCode;
-      final detail = _errorBodyText(e);
-      final looksLikeJsonModeIssue = detail.contains('response_format') ||
-          detail.contains('json_object') ||
-          detail.contains('json_schema') ||
-          detail.toLowerCase().contains('json mode');
-      if (jsonMode && (code == 400 || code == 422) && looksLikeJsonModeIssue) {
-        body.remove('response_format');
-        try {
-          final resp = await _dio.post<Map<String, dynamic>>(url, data: body, options: options);
-          return _extractContent(resp.data);
-        } catch (_) {
-          throw AiException.fromDio(e); // 保留首次错误，更能反映真实原因
-        }
+      if (code != 400 && code != 422) throw AiException.fromDio(e);
+      // 降级重试：仅当错误体明确点名某参数时，剥掉被点名的参数重试一次
+      // （response_format / reasoning_effort 都可能不被服务端支持；
+      //  两个都点名时一次性全剥，避免只降级一半）（A1）
+      final detail = _errorBodyText(e).toLowerCase();
+      final stripJson = jsonMode &&
+          (detail.contains('response_format') ||
+              detail.contains('json_object') ||
+              detail.contains('json_schema') ||
+              detail.contains('json mode'));
+      final stripReasoning = reasoningEffort != null &&
+          (detail.contains('reasoning_effort') ||
+              detail.contains('reasoning') ||
+              detail.contains('thinking'));
+      // M-05：reasoning 模型也可能拒绝 temperature（请求里带了才需要剥离）
+      final sentTemperature = reasoningEffort == null;
+      final stripTemperature = sentTemperature && detail.contains('temperature');
+      if (!stripJson && !stripReasoning && !stripTemperature) {
+        throw AiException.fromDio(e);
       }
-      throw AiException.fromDio(e);
+      if (stripJson) body.remove('response_format');
+      if (stripReasoning) body.remove('reasoning_effort');
+      if (stripTemperature) body.remove('temperature');
+      try {
+        final resp = await _dio.post<Map<String, dynamic>>(url, data: body, options: options);
+        return _extractContent(resp.data);
+      } catch (_) {
+        throw AiException.fromDio(e); // 保留首次错误，更能反映真实原因（A1）
+      }
     }
   }
 
@@ -158,6 +204,36 @@ class AiClient {
     }
     if (body is String) return body;
     return '';
+  }
+
+  /// 拉取供应商模型列表（OpenAI 兼容 GET /models）
+  /// 返回模型 id 列表（已排序）
+  Future<List<String>> fetchModels(AiEndpoint endpoint) async {
+    final url = '${_trimSlash(endpoint.baseUrl)}/models';
+    final options = Options(
+      headers: {
+        'Authorization': 'Bearer ${endpoint.apiKey}',
+        'Content-Type': 'application/json',
+        ...endpoint.extraHeaders,
+      },
+      connectTimeout: const Duration(seconds: 15),
+      receiveTimeout: const Duration(seconds: 30),
+    );
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>(url, options: options);
+      final data = resp.data?['data'];
+      if (data is List) {
+        // L-02：去重 —— 重复 id 会让 Dropdown 的 value 断言崩溃
+        final ids = <String>{};
+        for (final item in data) {
+          if (item is Map && item['id'] != null) ids.add('${item['id']}');
+        }
+        return ids.toList()..sort();
+      }
+      throw AiException('模型列表格式无法解析');
+    } on DioException catch (e) {
+      throw AiException.fromDio(e);
+    }
   }
 
   /// 测试连通性

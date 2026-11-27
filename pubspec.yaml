@@ -1,7 +1,7 @@
 name: fitmate
-description: "AI 健身管家：AI 训练计划 / 拍照识别卡路里 / 体重管理 / 备份互通"
+description: "AI 健身管家：AI 训练计划 / 每周食谱 / 器材库 / 拍照识别卡路里 / 体重管理 / 备份互通"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.14.0
@@ -37,3 +37,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/equipment/

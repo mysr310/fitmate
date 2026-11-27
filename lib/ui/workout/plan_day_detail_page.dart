@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/utils.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
+import '../../services/equipment_matcher.dart';
+import 'equipment_library_page.dart';
 import 'workout_session_page.dart';
 
 /// 某训练日详情：动作列表 + 编辑 + 开始训练
@@ -117,24 +119,27 @@ class PlanDayDetailPage extends ConsumerWidget {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
           title: Text('编辑${weekdayName(day.weekday)}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SwitchListTile(
-                title: const Text('休息日'),
-                value: isRest,
-                onChanged: (v) => setD(() => isRest = v),
-                contentPadding: EdgeInsets.zero,
-              ),
-              if (!isRest)
+          content: SingleChildScrollView(
+            // L-07：小屏+键盘弹出时防溢出
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SwitchListTile(
+                  title: const Text('休息日'),
+                  value: isRest,
+                  onChanged: (v) => setD(() => isRest = v),
+                  contentPadding: EdgeInsets.zero,
+                ),
+                if (!isRest)
+                  TextField(
+                      controller: titleCtrl,
+                      decoration: const InputDecoration(labelText: '训练主题（如：胸+三头）')),
+                const SizedBox(height: 8),
                 TextField(
-                    controller: titleCtrl,
-                    decoration: const InputDecoration(labelText: '训练主题（如：胸+三头）')),
-              const SizedBox(height: 8),
-              TextField(
-                  controller: noteCtrl,
-                  decoration: const InputDecoration(labelText: '备注')),
-            ],
+                    controller: noteCtrl,
+                    decoration: const InputDecoration(labelText: '备注')),
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
@@ -147,7 +152,8 @@ class PlanDayDetailPage extends ConsumerWidget {
     final note = noteCtrl.text.trim();
     titleCtrl.dispose();
     noteCtrl.dispose();
-    if (ok == true) {
+    // L-01：弹窗期间页面可能已被关闭（如恢复流程 popUntil）
+    if (ok == true && context.mounted) {
       await ref.read(databaseProvider).updatePlanDay(day.copyWith(
             title: isRest ? '休息日' : title,
             note: note,
@@ -289,6 +295,10 @@ class _ExerciseTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
+    final equipmentAsync = ref.watch(equipmentListProvider);
+    final matched = equipmentAsync.value == null
+        ? const <EquipmentItem>[]
+        : matchEquipmentInText(exercise.name, equipmentAsync.value!);
     return Card(
       child: ListTile(
         leading: CircleAvatar(
@@ -307,28 +317,41 @@ class _ExerciseTile extends ConsumerWidget {
           style: const TextStyle(fontSize: 12),
         ),
         isThreeLine: exercise.note.isNotEmpty,
-        trailing: PopupMenuButton<String>(
-          onSelected: (v) async {
-            final db = ref.read(databaseProvider);
-            if (v == 'edit') {
-              final result = await _exerciseDialog(context, exercise);
-              if (result != null) {
-                await db.updateExercise(exercise.copyWith(
-                  name: result.name,
-                  sets: result.sets,
-                  reps: result.reps,
-                  weightKg: Value(result.weightKg),
-                  restSeconds: result.restSeconds,
-                  note: result.note,
-                ));
-              }
-            } else if (v == 'delete') {
-              await db.deleteExercise(exercise.id);
-            }
-          },
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'edit', child: Text('编辑')),
-            PopupMenuItem(value: 'delete', child: Text('删除')),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // 器材库联动：动作名匹配到器材时给出教程入口
+            if (matched.isNotEmpty)
+              IconButton(
+                tooltip: '${matched.first.name} 使用教程',
+                icon: Icon(Icons.help_outline,
+                    size: 20, color: scheme.primary),
+                onPressed: () => showEquipmentDetailSheet(context, matched.first),
+              ),
+            PopupMenuButton<String>(
+              onSelected: (v) async {
+                final db = ref.read(databaseProvider);
+                if (v == 'edit') {
+                  final result = await _exerciseDialog(context, exercise);
+                  if (result != null) {
+                    await db.updateExercise(exercise.copyWith(
+                      name: result.name,
+                      sets: result.sets,
+                      reps: result.reps,
+                      weightKg: Value(result.weightKg),
+                      restSeconds: result.restSeconds,
+                      note: result.note,
+                    ));
+                  }
+                } else if (v == 'delete') {
+                  await db.deleteExercise(exercise.id);
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'edit', child: Text('编辑')),
+                PopupMenuItem(value: 'delete', child: Text('删除')),
+              ],
+            ),
           ],
         ),
       ),

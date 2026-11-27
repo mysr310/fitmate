@@ -11,6 +11,9 @@ import 'core/utils.dart';
 final databaseProvider = Provider<AppDatabase>((ref) {
   final db = AppDatabase();
   ref.onDispose(db.close);
+  // 器材库为空时写入内置种子（首次启动 / v1 备份覆盖恢复后）
+  // 失败静默：种子写入不影响主流程
+  db.ensureEquipmentSeeded().catchError((_) {});
   return db;
 });
 
@@ -74,7 +77,12 @@ class AiSlotService {
     if (id == null) return null;
     for (final c in configs) {
       if (c.id == id) {
-        return AiEndpoint(name: c.name, baseUrl: c.baseUrl, apiKey: c.apiKey);
+        return AiEndpoint(
+          name: c.name,
+          baseUrl: c.baseUrl,
+          apiKey: c.apiKey,
+          extraHeaders: AiEndpoint.parseExtraHeaders(c.extraHeaders),
+        );
       }
     }
     return null;
@@ -83,6 +91,13 @@ class AiSlotService {
   String? modelFor(String slot) {
     final m = settings['slot_${slot}_model'];
     return (m == null || m.isEmpty) ? null : m;
+  }
+
+  /// 思考强度（''/low/medium/high）；空串 = 不发送 reasoning_effort
+  String? effortFor(String slot) {
+    final e = settings['slot_${slot}_effort'];
+    if (e == null || e.isEmpty) return null;
+    return e;
   }
 
   /// 槽位是否配置完整（接口存在、Key 非空、模型名非空）
@@ -243,6 +258,12 @@ final weightLogsProvider = StreamProvider<List<WeightLog>>(
   (ref) => ref.watch(databaseProvider).watchWeightLogs(),
 );
 
+/// 最近一次体重记录（含日期，供"计划是否过期"判断）
+final latestWeightLogProvider = FutureProvider<WeightLog?>((ref) async {
+  final logs = await ref.watch(weightLogsProvider.future);
+  return logs.isEmpty ? null : logs.first;
+});
+
 /// 体重趋势描述（用于 AI 上下文）
 final weightTrendProvider = FutureProvider<String>((ref) async {
   final logs = await ref.watch(weightLogsProvider.future);
@@ -262,6 +283,100 @@ final weightTrendProvider = FutureProvider<String>((ref) async {
 final backupsProvider = StreamProvider<List<Backup>>(
   (ref) => ref.watch(databaseProvider).watchBackups(),
 );
+
+// ---------- 器材库 ----------
+
+final equipmentListProvider = StreamProvider<List<EquipmentItem>>((ref) {
+  return ref.watch(databaseProvider).watchEquipment();
+});
+
+// ---------- 每周食谱 ----------
+
+final mealPlanProvider = StreamProvider.family<MealPlan?, String>((ref, weekStart) {
+  return ref.watch(databaseProvider).watchMealPlan(weekStart);
+});
+
+// ---------- 周计划/食谱刷新提示 ----------
+
+/// 计划新鲜度结论：是否建议按最新体重/新一周重新生成
+class RefreshHint {
+  final bool needs;
+  final String reason; // 展示给用户的理由
+  final double? latestWeight;
+
+  const RefreshHint({required this.needs, required this.reason, this.latestWeight});
+}
+
+RefreshHint planRefreshHint({
+  required int createdAtEpoch,
+  required String? latestWeightDate,
+  double? latestWeightKg,
+  String emptyReason = '',
+  String? nowWeekStart,
+}) {
+  if (emptyReason.isNotEmpty) {
+    return RefreshHint(needs: true, reason: emptyReason, latestWeight: latestWeightKg);
+  }
+  final createdDate = fmtDate(DateTime.fromMillisecondsSinceEpoch(createdAtEpoch * 1000));
+  if (latestWeightDate != null &&
+      latestWeightDate.isNotEmpty &&
+      latestWeightDate.compareTo(createdDate) > 0) {
+    return RefreshHint(
+      needs: true,
+      reason: '生成后有新的体重记录，建议按最新体重调整',
+      latestWeight: latestWeightKg,
+    );
+  }
+  if (needsWeeklyRefresh(
+    createdAtEpoch: createdAtEpoch,
+    latestWeightDate: latestWeightDate,
+    now: nowWeekStart != null ? parseDate(nowWeekStart) : null,
+  )) {
+    return RefreshHint(
+      needs: true,
+      reason: '新的一周，建议基于最近体重生成新计划',
+      latestWeight: latestWeightKg,
+    );
+  }
+  return RefreshHint(needs: false, reason: '', latestWeight: latestWeightKg);
+}
+
+/// 训练计划：生成时间早于最近体重记录日期，或不在本周 → 建议刷新。
+/// family 按 weekStart 键控：跨周一零点后传入新的 weekStart 即重算（避免缓存过期）。
+final workoutRefreshHintProvider =
+    FutureProvider.family<RefreshHint, String>((ref, weekStart) async {
+  final plan = await ref.watch(activePlanProvider.future);
+  if (plan == null) return const RefreshHint(needs: false, reason: '');
+  final latest = await ref.watch(latestWeightLogProvider.future);
+  return planRefreshHint(
+    createdAtEpoch: plan.createdAt,
+    latestWeightDate: latest?.date,
+    latestWeightKg: latest?.weightKg,
+    nowWeekStart: weekStart,
+  );
+});
+
+/// 每周食谱：同上
+final mealRefreshHintProvider =
+    FutureProvider.family<RefreshHint, String>((ref, weekStart) async {
+  final plan = await ref.watch(mealPlanProvider(weekStart).future);
+  final latest = await ref.watch(latestWeightLogProvider.future);
+  // H-01：已有食谱时不能再带 emptyReason，否则"还没有本周食谱"永远为真，
+  // 新体重/新一周的判断不可达，用户会被反复诱导重新生成
+  if (plan == null) {
+    return RefreshHint(
+      needs: true,
+      reason: '还没有本周食谱',
+      latestWeight: latest?.weightKg,
+    );
+  }
+  return planRefreshHint(
+    createdAtEpoch: plan.createdAt,
+    latestWeightDate: latest?.date,
+    latestWeightKg: latest?.weightKg,
+    nowWeekStart: weekStart,
+  );
+});
 
 // ---------- 照片存储 ----------
 

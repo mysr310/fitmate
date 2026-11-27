@@ -811,6 +811,18 @@ class $AiConfigsTable extends AiConfigs
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _extraHeadersMeta = const VerificationMeta(
+    'extraHeaders',
+  );
+  @override
+  late final GeneratedColumn<String> extraHeaders = GeneratedColumn<String>(
+    'extra_headers',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -823,7 +835,14 @@ class $AiConfigsTable extends AiConfigs
     requiredDuringInsert: true,
   );
   @override
-  List<GeneratedColumn> get $columns => [id, name, baseUrl, apiKey, createdAt];
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    baseUrl,
+    apiKey,
+    extraHeaders,
+    createdAt,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -863,6 +882,15 @@ class $AiConfigsTable extends AiConfigs
     } else if (isInserting) {
       context.missing(_apiKeyMeta);
     }
+    if (data.containsKey('extra_headers')) {
+      context.handle(
+        _extraHeadersMeta,
+        extraHeaders.isAcceptableOrUnknown(
+          data['extra_headers']!,
+          _extraHeadersMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -896,6 +924,10 @@ class $AiConfigsTable extends AiConfigs
         DriftSqlType.string,
         data['${effectivePrefix}api_key'],
       )!,
+      extraHeaders: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}extra_headers'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}created_at'],
@@ -914,12 +946,17 @@ class AiConfig extends DataClass implements Insertable<AiConfig> {
   final String name;
   final String baseUrl;
   final String apiKey;
+
+  /// 额外请求头（JSON 对象字符串，如 OpenCode 需要 x-opencode-session）。
+  /// v2 新增列；空串表示无额外头。
+  final String extraHeaders;
   final int createdAt;
   const AiConfig({
     required this.id,
     required this.name,
     required this.baseUrl,
     required this.apiKey,
+    required this.extraHeaders,
     required this.createdAt,
   });
   @override
@@ -929,6 +966,7 @@ class AiConfig extends DataClass implements Insertable<AiConfig> {
     map['name'] = Variable<String>(name);
     map['base_url'] = Variable<String>(baseUrl);
     map['api_key'] = Variable<String>(apiKey);
+    map['extra_headers'] = Variable<String>(extraHeaders);
     map['created_at'] = Variable<int>(createdAt);
     return map;
   }
@@ -939,6 +977,7 @@ class AiConfig extends DataClass implements Insertable<AiConfig> {
       name: Value(name),
       baseUrl: Value(baseUrl),
       apiKey: Value(apiKey),
+      extraHeaders: Value(extraHeaders),
       createdAt: Value(createdAt),
     );
   }
@@ -953,6 +992,7 @@ class AiConfig extends DataClass implements Insertable<AiConfig> {
       name: serializer.fromJson<String>(json['name']),
       baseUrl: serializer.fromJson<String>(json['baseUrl']),
       apiKey: serializer.fromJson<String>(json['apiKey']),
+      extraHeaders: serializer.fromJson<String>(json['extraHeaders']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
     );
   }
@@ -964,6 +1004,7 @@ class AiConfig extends DataClass implements Insertable<AiConfig> {
       'name': serializer.toJson<String>(name),
       'baseUrl': serializer.toJson<String>(baseUrl),
       'apiKey': serializer.toJson<String>(apiKey),
+      'extraHeaders': serializer.toJson<String>(extraHeaders),
       'createdAt': serializer.toJson<int>(createdAt),
     };
   }
@@ -973,12 +1014,14 @@ class AiConfig extends DataClass implements Insertable<AiConfig> {
     String? name,
     String? baseUrl,
     String? apiKey,
+    String? extraHeaders,
     int? createdAt,
   }) => AiConfig(
     id: id ?? this.id,
     name: name ?? this.name,
     baseUrl: baseUrl ?? this.baseUrl,
     apiKey: apiKey ?? this.apiKey,
+    extraHeaders: extraHeaders ?? this.extraHeaders,
     createdAt: createdAt ?? this.createdAt,
   );
   AiConfig copyWithCompanion(AiConfigsCompanion data) {
@@ -987,6 +1030,9 @@ class AiConfig extends DataClass implements Insertable<AiConfig> {
       name: data.name.present ? data.name.value : this.name,
       baseUrl: data.baseUrl.present ? data.baseUrl.value : this.baseUrl,
       apiKey: data.apiKey.present ? data.apiKey.value : this.apiKey,
+      extraHeaders: data.extraHeaders.present
+          ? data.extraHeaders.value
+          : this.extraHeaders,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -998,13 +1044,15 @@ class AiConfig extends DataClass implements Insertable<AiConfig> {
           ..write('name: $name, ')
           ..write('baseUrl: $baseUrl, ')
           ..write('apiKey: $apiKey, ')
+          ..write('extraHeaders: $extraHeaders, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, baseUrl, apiKey, createdAt);
+  int get hashCode =>
+      Object.hash(id, name, baseUrl, apiKey, extraHeaders, createdAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1013,6 +1061,7 @@ class AiConfig extends DataClass implements Insertable<AiConfig> {
           other.name == this.name &&
           other.baseUrl == this.baseUrl &&
           other.apiKey == this.apiKey &&
+          other.extraHeaders == this.extraHeaders &&
           other.createdAt == this.createdAt);
 }
 
@@ -1021,12 +1070,14 @@ class AiConfigsCompanion extends UpdateCompanion<AiConfig> {
   final Value<String> name;
   final Value<String> baseUrl;
   final Value<String> apiKey;
+  final Value<String> extraHeaders;
   final Value<int> createdAt;
   const AiConfigsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.baseUrl = const Value.absent(),
     this.apiKey = const Value.absent(),
+    this.extraHeaders = const Value.absent(),
     this.createdAt = const Value.absent(),
   });
   AiConfigsCompanion.insert({
@@ -1034,6 +1085,7 @@ class AiConfigsCompanion extends UpdateCompanion<AiConfig> {
     required String name,
     required String baseUrl,
     required String apiKey,
+    this.extraHeaders = const Value.absent(),
     required int createdAt,
   }) : name = Value(name),
        baseUrl = Value(baseUrl),
@@ -1044,6 +1096,7 @@ class AiConfigsCompanion extends UpdateCompanion<AiConfig> {
     Expression<String>? name,
     Expression<String>? baseUrl,
     Expression<String>? apiKey,
+    Expression<String>? extraHeaders,
     Expression<int>? createdAt,
   }) {
     return RawValuesInsertable({
@@ -1051,6 +1104,7 @@ class AiConfigsCompanion extends UpdateCompanion<AiConfig> {
       if (name != null) 'name': name,
       if (baseUrl != null) 'base_url': baseUrl,
       if (apiKey != null) 'api_key': apiKey,
+      if (extraHeaders != null) 'extra_headers': extraHeaders,
       if (createdAt != null) 'created_at': createdAt,
     });
   }
@@ -1060,6 +1114,7 @@ class AiConfigsCompanion extends UpdateCompanion<AiConfig> {
     Value<String>? name,
     Value<String>? baseUrl,
     Value<String>? apiKey,
+    Value<String>? extraHeaders,
     Value<int>? createdAt,
   }) {
     return AiConfigsCompanion(
@@ -1067,6 +1122,7 @@ class AiConfigsCompanion extends UpdateCompanion<AiConfig> {
       name: name ?? this.name,
       baseUrl: baseUrl ?? this.baseUrl,
       apiKey: apiKey ?? this.apiKey,
+      extraHeaders: extraHeaders ?? this.extraHeaders,
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -1086,6 +1142,9 @@ class AiConfigsCompanion extends UpdateCompanion<AiConfig> {
     if (apiKey.present) {
       map['api_key'] = Variable<String>(apiKey.value);
     }
+    if (extraHeaders.present) {
+      map['extra_headers'] = Variable<String>(extraHeaders.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<int>(createdAt.value);
     }
@@ -1099,6 +1158,7 @@ class AiConfigsCompanion extends UpdateCompanion<AiConfig> {
           ..write('name: $name, ')
           ..write('baseUrl: $baseUrl, ')
           ..write('apiKey: $apiKey, ')
+          ..write('extraHeaders: $extraHeaders, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -5737,6 +5797,946 @@ class BackupsCompanion extends UpdateCompanion<Backup> {
   }
 }
 
+class $MealPlansTable extends MealPlans
+    with TableInfo<$MealPlansTable, MealPlan> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $MealPlansTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _weekStartMeta = const VerificationMeta(
+    'weekStart',
+  );
+  @override
+  late final GeneratedColumn<String> weekStart = GeneratedColumn<String>(
+    'week_start',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _baseWeightKgMeta = const VerificationMeta(
+    'baseWeightKg',
+  );
+  @override
+  late final GeneratedColumn<double> baseWeightKg = GeneratedColumn<double>(
+    'base_weight_kg',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _targetKcalMeta = const VerificationMeta(
+    'targetKcal',
+  );
+  @override
+  late final GeneratedColumn<double> targetKcal = GeneratedColumn<double>(
+    'target_kcal',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _contentJsonMeta = const VerificationMeta(
+    'contentJson',
+  );
+  @override
+  late final GeneratedColumn<String> contentJson = GeneratedColumn<String>(
+    'content_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sourceMeta = const VerificationMeta('source');
+  @override
+  late final GeneratedColumn<String> source = GeneratedColumn<String>(
+    'source',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('ai'),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    weekStart,
+    createdAt,
+    baseWeightKg,
+    targetKcal,
+    contentJson,
+    source,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'meal_plans';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MealPlan> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('week_start')) {
+      context.handle(
+        _weekStartMeta,
+        weekStart.isAcceptableOrUnknown(data['week_start']!, _weekStartMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_weekStartMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('base_weight_kg')) {
+      context.handle(
+        _baseWeightKgMeta,
+        baseWeightKg.isAcceptableOrUnknown(
+          data['base_weight_kg']!,
+          _baseWeightKgMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_baseWeightKgMeta);
+    }
+    if (data.containsKey('target_kcal')) {
+      context.handle(
+        _targetKcalMeta,
+        targetKcal.isAcceptableOrUnknown(data['target_kcal']!, _targetKcalMeta),
+      );
+    }
+    if (data.containsKey('content_json')) {
+      context.handle(
+        _contentJsonMeta,
+        contentJson.isAcceptableOrUnknown(
+          data['content_json']!,
+          _contentJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_contentJsonMeta);
+    }
+    if (data.containsKey('source')) {
+      context.handle(
+        _sourceMeta,
+        source.isAcceptableOrUnknown(data['source']!, _sourceMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  MealPlan map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MealPlan(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      weekStart: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}week_start'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+      baseWeightKg: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}base_weight_kg'],
+      )!,
+      targetKcal: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}target_kcal'],
+      ),
+      contentJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}content_json'],
+      )!,
+      source: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source'],
+      )!,
+    );
+  }
+
+  @override
+  $MealPlansTable createAlias(String alias) {
+    return $MealPlansTable(attachedDatabase, alias);
+  }
+}
+
+class MealPlan extends DataClass implements Insertable<MealPlan> {
+  final int id;
+  final String weekStart;
+  final int createdAt;
+  final double baseWeightKg;
+  final double? targetKcal;
+  final String contentJson;
+  final String source;
+  const MealPlan({
+    required this.id,
+    required this.weekStart,
+    required this.createdAt,
+    required this.baseWeightKg,
+    this.targetKcal,
+    required this.contentJson,
+    required this.source,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['week_start'] = Variable<String>(weekStart);
+    map['created_at'] = Variable<int>(createdAt);
+    map['base_weight_kg'] = Variable<double>(baseWeightKg);
+    if (!nullToAbsent || targetKcal != null) {
+      map['target_kcal'] = Variable<double>(targetKcal);
+    }
+    map['content_json'] = Variable<String>(contentJson);
+    map['source'] = Variable<String>(source);
+    return map;
+  }
+
+  MealPlansCompanion toCompanion(bool nullToAbsent) {
+    return MealPlansCompanion(
+      id: Value(id),
+      weekStart: Value(weekStart),
+      createdAt: Value(createdAt),
+      baseWeightKg: Value(baseWeightKg),
+      targetKcal: targetKcal == null && nullToAbsent
+          ? const Value.absent()
+          : Value(targetKcal),
+      contentJson: Value(contentJson),
+      source: Value(source),
+    );
+  }
+
+  factory MealPlan.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MealPlan(
+      id: serializer.fromJson<int>(json['id']),
+      weekStart: serializer.fromJson<String>(json['weekStart']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+      baseWeightKg: serializer.fromJson<double>(json['baseWeightKg']),
+      targetKcal: serializer.fromJson<double?>(json['targetKcal']),
+      contentJson: serializer.fromJson<String>(json['contentJson']),
+      source: serializer.fromJson<String>(json['source']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'weekStart': serializer.toJson<String>(weekStart),
+      'createdAt': serializer.toJson<int>(createdAt),
+      'baseWeightKg': serializer.toJson<double>(baseWeightKg),
+      'targetKcal': serializer.toJson<double?>(targetKcal),
+      'contentJson': serializer.toJson<String>(contentJson),
+      'source': serializer.toJson<String>(source),
+    };
+  }
+
+  MealPlan copyWith({
+    int? id,
+    String? weekStart,
+    int? createdAt,
+    double? baseWeightKg,
+    Value<double?> targetKcal = const Value.absent(),
+    String? contentJson,
+    String? source,
+  }) => MealPlan(
+    id: id ?? this.id,
+    weekStart: weekStart ?? this.weekStart,
+    createdAt: createdAt ?? this.createdAt,
+    baseWeightKg: baseWeightKg ?? this.baseWeightKg,
+    targetKcal: targetKcal.present ? targetKcal.value : this.targetKcal,
+    contentJson: contentJson ?? this.contentJson,
+    source: source ?? this.source,
+  );
+  MealPlan copyWithCompanion(MealPlansCompanion data) {
+    return MealPlan(
+      id: data.id.present ? data.id.value : this.id,
+      weekStart: data.weekStart.present ? data.weekStart.value : this.weekStart,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      baseWeightKg: data.baseWeightKg.present
+          ? data.baseWeightKg.value
+          : this.baseWeightKg,
+      targetKcal: data.targetKcal.present
+          ? data.targetKcal.value
+          : this.targetKcal,
+      contentJson: data.contentJson.present
+          ? data.contentJson.value
+          : this.contentJson,
+      source: data.source.present ? data.source.value : this.source,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MealPlan(')
+          ..write('id: $id, ')
+          ..write('weekStart: $weekStart, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('baseWeightKg: $baseWeightKg, ')
+          ..write('targetKcal: $targetKcal, ')
+          ..write('contentJson: $contentJson, ')
+          ..write('source: $source')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    weekStart,
+    createdAt,
+    baseWeightKg,
+    targetKcal,
+    contentJson,
+    source,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MealPlan &&
+          other.id == this.id &&
+          other.weekStart == this.weekStart &&
+          other.createdAt == this.createdAt &&
+          other.baseWeightKg == this.baseWeightKg &&
+          other.targetKcal == this.targetKcal &&
+          other.contentJson == this.contentJson &&
+          other.source == this.source);
+}
+
+class MealPlansCompanion extends UpdateCompanion<MealPlan> {
+  final Value<int> id;
+  final Value<String> weekStart;
+  final Value<int> createdAt;
+  final Value<double> baseWeightKg;
+  final Value<double?> targetKcal;
+  final Value<String> contentJson;
+  final Value<String> source;
+  const MealPlansCompanion({
+    this.id = const Value.absent(),
+    this.weekStart = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.baseWeightKg = const Value.absent(),
+    this.targetKcal = const Value.absent(),
+    this.contentJson = const Value.absent(),
+    this.source = const Value.absent(),
+  });
+  MealPlansCompanion.insert({
+    this.id = const Value.absent(),
+    required String weekStart,
+    required int createdAt,
+    required double baseWeightKg,
+    this.targetKcal = const Value.absent(),
+    required String contentJson,
+    this.source = const Value.absent(),
+  }) : weekStart = Value(weekStart),
+       createdAt = Value(createdAt),
+       baseWeightKg = Value(baseWeightKg),
+       contentJson = Value(contentJson);
+  static Insertable<MealPlan> custom({
+    Expression<int>? id,
+    Expression<String>? weekStart,
+    Expression<int>? createdAt,
+    Expression<double>? baseWeightKg,
+    Expression<double>? targetKcal,
+    Expression<String>? contentJson,
+    Expression<String>? source,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (weekStart != null) 'week_start': weekStart,
+      if (createdAt != null) 'created_at': createdAt,
+      if (baseWeightKg != null) 'base_weight_kg': baseWeightKg,
+      if (targetKcal != null) 'target_kcal': targetKcal,
+      if (contentJson != null) 'content_json': contentJson,
+      if (source != null) 'source': source,
+    });
+  }
+
+  MealPlansCompanion copyWith({
+    Value<int>? id,
+    Value<String>? weekStart,
+    Value<int>? createdAt,
+    Value<double>? baseWeightKg,
+    Value<double?>? targetKcal,
+    Value<String>? contentJson,
+    Value<String>? source,
+  }) {
+    return MealPlansCompanion(
+      id: id ?? this.id,
+      weekStart: weekStart ?? this.weekStart,
+      createdAt: createdAt ?? this.createdAt,
+      baseWeightKg: baseWeightKg ?? this.baseWeightKg,
+      targetKcal: targetKcal ?? this.targetKcal,
+      contentJson: contentJson ?? this.contentJson,
+      source: source ?? this.source,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (weekStart.present) {
+      map['week_start'] = Variable<String>(weekStart.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (baseWeightKg.present) {
+      map['base_weight_kg'] = Variable<double>(baseWeightKg.value);
+    }
+    if (targetKcal.present) {
+      map['target_kcal'] = Variable<double>(targetKcal.value);
+    }
+    if (contentJson.present) {
+      map['content_json'] = Variable<String>(contentJson.value);
+    }
+    if (source.present) {
+      map['source'] = Variable<String>(source.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MealPlansCompanion(')
+          ..write('id: $id, ')
+          ..write('weekStart: $weekStart, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('baseWeightKg: $baseWeightKg, ')
+          ..write('targetKcal: $targetKcal, ')
+          ..write('contentJson: $contentJson, ')
+          ..write('source: $source')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $EquipmentItemsTable extends EquipmentItems
+    with TableInfo<$EquipmentItemsTable, EquipmentItem> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $EquipmentItemsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _categoryMeta = const VerificationMeta(
+    'category',
+  );
+  @override
+  late final GeneratedColumn<String> category = GeneratedColumn<String>(
+    'category',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _emojiMeta = const VerificationMeta('emoji');
+  @override
+  late final GeneratedColumn<String> emoji = GeneratedColumn<String>(
+    'emoji',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _imageMeta = const VerificationMeta('image');
+  @override
+  late final GeneratedColumn<String> image = GeneratedColumn<String>(
+    'image',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _usageMeta = const VerificationMeta('usage');
+  @override
+  late final GeneratedColumn<String> usage = GeneratedColumn<String>(
+    'usage',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _mistakesMeta = const VerificationMeta(
+    'mistakes',
+  );
+  @override
+  late final GeneratedColumn<String> mistakes = GeneratedColumn<String>(
+    'mistakes',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _aliasesMeta = const VerificationMeta(
+    'aliases',
+  );
+  @override
+  late final GeneratedColumn<String> aliases = GeneratedColumn<String>(
+    'aliases',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    category,
+    emoji,
+    image,
+    usage,
+    mistakes,
+    aliases,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'equipment_items';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<EquipmentItem> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('category')) {
+      context.handle(
+        _categoryMeta,
+        category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_categoryMeta);
+    }
+    if (data.containsKey('emoji')) {
+      context.handle(
+        _emojiMeta,
+        emoji.isAcceptableOrUnknown(data['emoji']!, _emojiMeta),
+      );
+    }
+    if (data.containsKey('image')) {
+      context.handle(
+        _imageMeta,
+        image.isAcceptableOrUnknown(data['image']!, _imageMeta),
+      );
+    }
+    if (data.containsKey('usage')) {
+      context.handle(
+        _usageMeta,
+        usage.isAcceptableOrUnknown(data['usage']!, _usageMeta),
+      );
+    }
+    if (data.containsKey('mistakes')) {
+      context.handle(
+        _mistakesMeta,
+        mistakes.isAcceptableOrUnknown(data['mistakes']!, _mistakesMeta),
+      );
+    }
+    if (data.containsKey('aliases')) {
+      context.handle(
+        _aliasesMeta,
+        aliases.isAcceptableOrUnknown(data['aliases']!, _aliasesMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  EquipmentItem map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return EquipmentItem(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      category: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category'],
+      )!,
+      emoji: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}emoji'],
+      )!,
+      image: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}image'],
+      )!,
+      usage: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}usage'],
+      )!,
+      mistakes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mistakes'],
+      )!,
+      aliases: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}aliases'],
+      )!,
+    );
+  }
+
+  @override
+  $EquipmentItemsTable createAlias(String alias) {
+    return $EquipmentItemsTable(attachedDatabase, alias);
+  }
+}
+
+class EquipmentItem extends DataClass implements Insertable<EquipmentItem> {
+  final int id;
+  final String name;
+  final String category;
+  final String emoji;
+  final String image;
+  final String usage;
+  final String mistakes;
+  final String aliases;
+  const EquipmentItem({
+    required this.id,
+    required this.name,
+    required this.category,
+    required this.emoji,
+    required this.image,
+    required this.usage,
+    required this.mistakes,
+    required this.aliases,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['name'] = Variable<String>(name);
+    map['category'] = Variable<String>(category);
+    map['emoji'] = Variable<String>(emoji);
+    map['image'] = Variable<String>(image);
+    map['usage'] = Variable<String>(usage);
+    map['mistakes'] = Variable<String>(mistakes);
+    map['aliases'] = Variable<String>(aliases);
+    return map;
+  }
+
+  EquipmentItemsCompanion toCompanion(bool nullToAbsent) {
+    return EquipmentItemsCompanion(
+      id: Value(id),
+      name: Value(name),
+      category: Value(category),
+      emoji: Value(emoji),
+      image: Value(image),
+      usage: Value(usage),
+      mistakes: Value(mistakes),
+      aliases: Value(aliases),
+    );
+  }
+
+  factory EquipmentItem.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return EquipmentItem(
+      id: serializer.fromJson<int>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      category: serializer.fromJson<String>(json['category']),
+      emoji: serializer.fromJson<String>(json['emoji']),
+      image: serializer.fromJson<String>(json['image']),
+      usage: serializer.fromJson<String>(json['usage']),
+      mistakes: serializer.fromJson<String>(json['mistakes']),
+      aliases: serializer.fromJson<String>(json['aliases']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'name': serializer.toJson<String>(name),
+      'category': serializer.toJson<String>(category),
+      'emoji': serializer.toJson<String>(emoji),
+      'image': serializer.toJson<String>(image),
+      'usage': serializer.toJson<String>(usage),
+      'mistakes': serializer.toJson<String>(mistakes),
+      'aliases': serializer.toJson<String>(aliases),
+    };
+  }
+
+  EquipmentItem copyWith({
+    int? id,
+    String? name,
+    String? category,
+    String? emoji,
+    String? image,
+    String? usage,
+    String? mistakes,
+    String? aliases,
+  }) => EquipmentItem(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    category: category ?? this.category,
+    emoji: emoji ?? this.emoji,
+    image: image ?? this.image,
+    usage: usage ?? this.usage,
+    mistakes: mistakes ?? this.mistakes,
+    aliases: aliases ?? this.aliases,
+  );
+  EquipmentItem copyWithCompanion(EquipmentItemsCompanion data) {
+    return EquipmentItem(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      category: data.category.present ? data.category.value : this.category,
+      emoji: data.emoji.present ? data.emoji.value : this.emoji,
+      image: data.image.present ? data.image.value : this.image,
+      usage: data.usage.present ? data.usage.value : this.usage,
+      mistakes: data.mistakes.present ? data.mistakes.value : this.mistakes,
+      aliases: data.aliases.present ? data.aliases.value : this.aliases,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EquipmentItem(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('category: $category, ')
+          ..write('emoji: $emoji, ')
+          ..write('image: $image, ')
+          ..write('usage: $usage, ')
+          ..write('mistakes: $mistakes, ')
+          ..write('aliases: $aliases')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, name, category, emoji, image, usage, mistakes, aliases);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is EquipmentItem &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.category == this.category &&
+          other.emoji == this.emoji &&
+          other.image == this.image &&
+          other.usage == this.usage &&
+          other.mistakes == this.mistakes &&
+          other.aliases == this.aliases);
+}
+
+class EquipmentItemsCompanion extends UpdateCompanion<EquipmentItem> {
+  final Value<int> id;
+  final Value<String> name;
+  final Value<String> category;
+  final Value<String> emoji;
+  final Value<String> image;
+  final Value<String> usage;
+  final Value<String> mistakes;
+  final Value<String> aliases;
+  const EquipmentItemsCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.category = const Value.absent(),
+    this.emoji = const Value.absent(),
+    this.image = const Value.absent(),
+    this.usage = const Value.absent(),
+    this.mistakes = const Value.absent(),
+    this.aliases = const Value.absent(),
+  });
+  EquipmentItemsCompanion.insert({
+    this.id = const Value.absent(),
+    required String name,
+    required String category,
+    this.emoji = const Value.absent(),
+    this.image = const Value.absent(),
+    this.usage = const Value.absent(),
+    this.mistakes = const Value.absent(),
+    this.aliases = const Value.absent(),
+  }) : name = Value(name),
+       category = Value(category);
+  static Insertable<EquipmentItem> custom({
+    Expression<int>? id,
+    Expression<String>? name,
+    Expression<String>? category,
+    Expression<String>? emoji,
+    Expression<String>? image,
+    Expression<String>? usage,
+    Expression<String>? mistakes,
+    Expression<String>? aliases,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (category != null) 'category': category,
+      if (emoji != null) 'emoji': emoji,
+      if (image != null) 'image': image,
+      if (usage != null) 'usage': usage,
+      if (mistakes != null) 'mistakes': mistakes,
+      if (aliases != null) 'aliases': aliases,
+    });
+  }
+
+  EquipmentItemsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? name,
+    Value<String>? category,
+    Value<String>? emoji,
+    Value<String>? image,
+    Value<String>? usage,
+    Value<String>? mistakes,
+    Value<String>? aliases,
+  }) {
+    return EquipmentItemsCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      category: category ?? this.category,
+      emoji: emoji ?? this.emoji,
+      image: image ?? this.image,
+      usage: usage ?? this.usage,
+      mistakes: mistakes ?? this.mistakes,
+      aliases: aliases ?? this.aliases,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (category.present) {
+      map['category'] = Variable<String>(category.value);
+    }
+    if (emoji.present) {
+      map['emoji'] = Variable<String>(emoji.value);
+    }
+    if (image.present) {
+      map['image'] = Variable<String>(image.value);
+    }
+    if (usage.present) {
+      map['usage'] = Variable<String>(usage.value);
+    }
+    if (mistakes.present) {
+      map['mistakes'] = Variable<String>(mistakes.value);
+    }
+    if (aliases.present) {
+      map['aliases'] = Variable<String>(aliases.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('EquipmentItemsCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('category: $category, ')
+          ..write('emoji: $emoji, ')
+          ..write('image: $image, ')
+          ..write('usage: $usage, ')
+          ..write('mistakes: $mistakes, ')
+          ..write('aliases: $aliases')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -5752,6 +6752,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $FoodEntriesTable foodEntries = $FoodEntriesTable(this);
   late final $WeightLogsTable weightLogs = $WeightLogsTable(this);
   late final $BackupsTable backups = $BackupsTable(this);
+  late final $MealPlansTable mealPlans = $MealPlansTable(this);
+  late final $EquipmentItemsTable equipmentItems = $EquipmentItemsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -5769,6 +6771,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     foodEntries,
     weightLogs,
     backups,
+    mealPlans,
+    equipmentItems,
   ];
 }
 
@@ -6134,6 +7138,7 @@ typedef $$AiConfigsTableCreateCompanionBuilder = AiConfigsCompanion Function({
   required String name,
   required String baseUrl,
   required String apiKey,
+  Value<String> extraHeaders,
   required int createdAt,
 });
 typedef $$AiConfigsTableUpdateCompanionBuilder = AiConfigsCompanion Function({
@@ -6141,6 +7146,7 @@ typedef $$AiConfigsTableUpdateCompanionBuilder = AiConfigsCompanion Function({
   Value<String> name,
   Value<String> baseUrl,
   Value<String> apiKey,
+  Value<String> extraHeaders,
   Value<int> createdAt,
 });
 
@@ -6170,6 +7176,11 @@ class $$AiConfigsTableFilterComposer
 
   ColumnFilters<String> get apiKey => $composableBuilder(
     column: $table.apiKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get extraHeaders => $composableBuilder(
+    column: $table.extraHeaders,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6208,6 +7219,11 @@ class $$AiConfigsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get extraHeaders => $composableBuilder(
+    column: $table.extraHeaders,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -6234,6 +7250,11 @@ class $$AiConfigsTableAnnotationComposer
 
   GeneratedColumn<String> get apiKey =>
       $composableBuilder(column: $table.apiKey, builder: (column) => column);
+
+  GeneratedColumn<String> get extraHeaders => $composableBuilder(
+    column: $table.extraHeaders,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<int> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -6271,12 +7292,14 @@ class $$AiConfigsTableTableManager
                 Value<String> name = const Value.absent(),
                 Value<String> baseUrl = const Value.absent(),
                 Value<String> apiKey = const Value.absent(),
+                Value<String> extraHeaders = const Value.absent(),
                 Value<int> createdAt = const Value.absent(),
               }) => AiConfigsCompanion(
                 id: id,
                 name: name,
                 baseUrl: baseUrl,
                 apiKey: apiKey,
+                extraHeaders: extraHeaders,
                 createdAt: createdAt,
               ),
           createCompanionCallback:
@@ -6285,12 +7308,14 @@ class $$AiConfigsTableTableManager
                 required String name,
                 required String baseUrl,
                 required String apiKey,
+                Value<String> extraHeaders = const Value.absent(),
                 required int createdAt,
               }) => AiConfigsCompanion.insert(
                 id: id,
                 name: name,
                 baseUrl: baseUrl,
                 apiKey: apiKey,
+                extraHeaders: extraHeaders,
                 createdAt: createdAt,
               ),
           withReferenceMapper: (p0) => p0
@@ -9392,6 +10417,507 @@ typedef $$BackupsTableProcessedTableManager =
       Backup,
       PrefetchHooks Function()
     >;
+typedef $$MealPlansTableCreateCompanionBuilder = MealPlansCompanion Function({
+  Value<int> id,
+  required String weekStart,
+  required int createdAt,
+  required double baseWeightKg,
+  Value<double?> targetKcal,
+  required String contentJson,
+  Value<String> source,
+});
+typedef $$MealPlansTableUpdateCompanionBuilder = MealPlansCompanion Function({
+  Value<int> id,
+  Value<String> weekStart,
+  Value<int> createdAt,
+  Value<double> baseWeightKg,
+  Value<double?> targetKcal,
+  Value<String> contentJson,
+  Value<String> source,
+});
+
+class $$MealPlansTableFilterComposer
+    extends Composer<_$AppDatabase, $MealPlansTable> {
+  $$MealPlansTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get weekStart => $composableBuilder(
+    column: $table.weekStart,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get baseWeightKg => $composableBuilder(
+    column: $table.baseWeightKg,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get targetKcal => $composableBuilder(
+    column: $table.targetKcal,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get contentJson => $composableBuilder(
+    column: $table.contentJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$MealPlansTableOrderingComposer
+    extends Composer<_$AppDatabase, $MealPlansTable> {
+  $$MealPlansTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get weekStart => $composableBuilder(
+    column: $table.weekStart,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get baseWeightKg => $composableBuilder(
+    column: $table.baseWeightKg,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get targetKcal => $composableBuilder(
+    column: $table.targetKcal,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get contentJson => $composableBuilder(
+    column: $table.contentJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$MealPlansTableAnnotationComposer
+    extends Composer<_$AppDatabase, $MealPlansTable> {
+  $$MealPlansTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get weekStart =>
+      $composableBuilder(column: $table.weekStart, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<double> get baseWeightKg => $composableBuilder(
+    column: $table.baseWeightKg,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get targetKcal => $composableBuilder(
+    column: $table.targetKcal,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get contentJson => $composableBuilder(
+    column: $table.contentJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get source =>
+      $composableBuilder(column: $table.source, builder: (column) => column);
+}
+
+class $$MealPlansTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $MealPlansTable,
+          MealPlan,
+          $$MealPlansTableFilterComposer,
+          $$MealPlansTableOrderingComposer,
+          $$MealPlansTableAnnotationComposer,
+          $$MealPlansTableCreateCompanionBuilder,
+          $$MealPlansTableUpdateCompanionBuilder,
+          (MealPlan, BaseReferences<_$AppDatabase, $MealPlansTable, MealPlan>),
+          MealPlan,
+          PrefetchHooks Function()
+        > {
+  $$MealPlansTableTableManager(_$AppDatabase db, $MealPlansTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$MealPlansTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$MealPlansTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$MealPlansTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> weekStart = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<double> baseWeightKg = const Value.absent(),
+                Value<double?> targetKcal = const Value.absent(),
+                Value<String> contentJson = const Value.absent(),
+                Value<String> source = const Value.absent(),
+              }) => MealPlansCompanion(
+                id: id,
+                weekStart: weekStart,
+                createdAt: createdAt,
+                baseWeightKg: baseWeightKg,
+                targetKcal: targetKcal,
+                contentJson: contentJson,
+                source: source,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String weekStart,
+                required int createdAt,
+                required double baseWeightKg,
+                Value<double?> targetKcal = const Value.absent(),
+                required String contentJson,
+                Value<String> source = const Value.absent(),
+              }) => MealPlansCompanion.insert(
+                id: id,
+                weekStart: weekStart,
+                createdAt: createdAt,
+                baseWeightKg: baseWeightKg,
+                targetKcal: targetKcal,
+                contentJson: contentJson,
+                source: source,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$MealPlansTable, MealPlan>(table),
+                  BaseReferences<_$AppDatabase, $MealPlansTable, MealPlan>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$MealPlansTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $MealPlansTable,
+      MealPlan,
+      $$MealPlansTableFilterComposer,
+      $$MealPlansTableOrderingComposer,
+      $$MealPlansTableAnnotationComposer,
+      $$MealPlansTableCreateCompanionBuilder,
+      $$MealPlansTableUpdateCompanionBuilder,
+      (MealPlan, BaseReferences<_$AppDatabase, $MealPlansTable, MealPlan>),
+      MealPlan,
+      PrefetchHooks Function()
+    >;
+typedef $$EquipmentItemsTableCreateCompanionBuilder =
+    EquipmentItemsCompanion Function({
+      Value<int> id,
+      required String name,
+      required String category,
+      Value<String> emoji,
+      Value<String> image,
+      Value<String> usage,
+      Value<String> mistakes,
+      Value<String> aliases,
+    });
+typedef $$EquipmentItemsTableUpdateCompanionBuilder =
+    EquipmentItemsCompanion Function({
+      Value<int> id,
+      Value<String> name,
+      Value<String> category,
+      Value<String> emoji,
+      Value<String> image,
+      Value<String> usage,
+      Value<String> mistakes,
+      Value<String> aliases,
+    });
+
+class $$EquipmentItemsTableFilterComposer
+    extends Composer<_$AppDatabase, $EquipmentItemsTable> {
+  $$EquipmentItemsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get emoji => $composableBuilder(
+    column: $table.emoji,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get image => $composableBuilder(
+    column: $table.image,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get usage => $composableBuilder(
+    column: $table.usage,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mistakes => $composableBuilder(
+    column: $table.mistakes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get aliases => $composableBuilder(
+    column: $table.aliases,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$EquipmentItemsTableOrderingComposer
+    extends Composer<_$AppDatabase, $EquipmentItemsTable> {
+  $$EquipmentItemsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get emoji => $composableBuilder(
+    column: $table.emoji,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get image => $composableBuilder(
+    column: $table.image,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get usage => $composableBuilder(
+    column: $table.usage,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mistakes => $composableBuilder(
+    column: $table.mistakes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get aliases => $composableBuilder(
+    column: $table.aliases,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$EquipmentItemsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $EquipmentItemsTable> {
+  $$EquipmentItemsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumn<String> get emoji =>
+      $composableBuilder(column: $table.emoji, builder: (column) => column);
+
+  GeneratedColumn<String> get image =>
+      $composableBuilder(column: $table.image, builder: (column) => column);
+
+  GeneratedColumn<String> get usage =>
+      $composableBuilder(column: $table.usage, builder: (column) => column);
+
+  GeneratedColumn<String> get mistakes =>
+      $composableBuilder(column: $table.mistakes, builder: (column) => column);
+
+  GeneratedColumn<String> get aliases =>
+      $composableBuilder(column: $table.aliases, builder: (column) => column);
+}
+
+class $$EquipmentItemsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $EquipmentItemsTable,
+          EquipmentItem,
+          $$EquipmentItemsTableFilterComposer,
+          $$EquipmentItemsTableOrderingComposer,
+          $$EquipmentItemsTableAnnotationComposer,
+          $$EquipmentItemsTableCreateCompanionBuilder,
+          $$EquipmentItemsTableUpdateCompanionBuilder,
+          (
+            EquipmentItem,
+            BaseReferences<_$AppDatabase, $EquipmentItemsTable, EquipmentItem>,
+          ),
+          EquipmentItem,
+          PrefetchHooks Function()
+        > {
+  $$EquipmentItemsTableTableManager(
+    _$AppDatabase db,
+    $EquipmentItemsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$EquipmentItemsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$EquipmentItemsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$EquipmentItemsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<String> emoji = const Value.absent(),
+                Value<String> image = const Value.absent(),
+                Value<String> usage = const Value.absent(),
+                Value<String> mistakes = const Value.absent(),
+                Value<String> aliases = const Value.absent(),
+              }) => EquipmentItemsCompanion(
+                id: id,
+                name: name,
+                category: category,
+                emoji: emoji,
+                image: image,
+                usage: usage,
+                mistakes: mistakes,
+                aliases: aliases,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String name,
+                required String category,
+                Value<String> emoji = const Value.absent(),
+                Value<String> image = const Value.absent(),
+                Value<String> usage = const Value.absent(),
+                Value<String> mistakes = const Value.absent(),
+                Value<String> aliases = const Value.absent(),
+              }) => EquipmentItemsCompanion.insert(
+                id: id,
+                name: name,
+                category: category,
+                emoji: emoji,
+                image: image,
+                usage: usage,
+                mistakes: mistakes,
+                aliases: aliases,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$EquipmentItemsTable, EquipmentItem>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $EquipmentItemsTable,
+                    EquipmentItem
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$EquipmentItemsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $EquipmentItemsTable,
+      EquipmentItem,
+      $$EquipmentItemsTableFilterComposer,
+      $$EquipmentItemsTableOrderingComposer,
+      $$EquipmentItemsTableAnnotationComposer,
+      $$EquipmentItemsTableCreateCompanionBuilder,
+      $$EquipmentItemsTableUpdateCompanionBuilder,
+      (
+        EquipmentItem,
+        BaseReferences<_$AppDatabase, $EquipmentItemsTable, EquipmentItem>,
+      ),
+      EquipmentItem,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -9420,4 +10946,8 @@ class $AppDatabaseManager {
       $$WeightLogsTableTableManager(_db, _db.weightLogs);
   $$BackupsTableTableManager get backups =>
       $$BackupsTableTableManager(_db, _db.backups);
+  $$MealPlansTableTableManager get mealPlans =>
+      $$MealPlansTableTableManager(_db, _db.mealPlans);
+  $$EquipmentItemsTableTableManager get equipmentItems =>
+      $$EquipmentItemsTableTableManager(_db, _db.equipmentItems);
 }

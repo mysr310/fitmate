@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/utils.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
+import 'equipment_library_page.dart';
 import 'plan_day_detail_page.dart';
 import 'plan_generate_page.dart';
 import 'plan_history_page.dart';
@@ -21,6 +22,14 @@ class WorkoutPage extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('训练'),
         actions: [
+          IconButton(
+            tooltip: '器材库',
+            icon: const Icon(Icons.fitness_center_outlined),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const EquipmentLibraryPage()),
+            ),
+          ),
           IconButton(
             tooltip: '历史记录',
             icon: const Icon(Icons.history),
@@ -61,9 +70,12 @@ class WorkoutPage extends ConsumerWidget {
   }
 
   void _showPlanManager(BuildContext context, WidgetRef ref) {
+    // L-07：先拿到页面级 Navigator，弹层 pop 后仍可用它继续 push
+    final rootNav = Navigator.of(context, rootNavigator: true);
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true, // M-03：计划多时内容可滚，避免 RenderFlex 溢出
       builder: (ctx) => Consumer(builder: (ctx, ref2, _) {
         final plansAsync = ref2.watch(allPlansProvider);
         final plans = plansAsync.value ?? const <WorkoutPlan>[];
@@ -81,42 +93,52 @@ class WorkoutPage extends ConsumerWidget {
                   child: Text('还没有计划，先让 AI 生成一份吧'),
                 )
               else
-                ...plans.map((p) => ListTile(
-                      leading: Icon(
-                        p.isActive ? Icons.check_circle : Icons.circle_outlined,
-                        color: p.isActive ? Theme.of(ctx).colorScheme.primary : null,
-                      ),
-                      title: Text(p.name),
-                      subtitle: Text(
-                        '${p.source == 'ai' ? 'AI 生成' : '手动创建'} · ${fmtDate(DateTime.fromMillisecondsSinceEpoch(p.createdAt * 1000))}',
-                      ),
-                      onTap: () async {
-                        await ref2.read(databaseProvider).setActivePlan(p.id);
-                      },
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () async {
-                          final ok = await showDialog<bool>(
-                            context: ctx,
-                            builder: (dctx) => AlertDialog(
-                              title: const Text('删除计划'),
-                              content: Text('确定删除「${p.name}」？该操作不可恢复。'),
-                              actions: [
-                                TextButton(
-                                    onPressed: () => Navigator.pop(dctx, false),
-                                    child: const Text('取消')),
-                                FilledButton(
-                                    onPressed: () => Navigator.pop(dctx, true),
-                                    child: const Text('删除')),
-                              ],
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      ...plans.map((p) => ListTile(
+                            leading: Icon(
+                              p.isActive ? Icons.check_circle : Icons.circle_outlined,
+                              color: p.isActive
+                                  ? Theme.of(ctx).colorScheme.primary
+                                  : null,
                             ),
-                          );
-                          if (ok == true) {
-                            await ref2.read(databaseProvider).deletePlan(p.id);
-                          }
-                        },
-                      ),
-                    )),
+                            title: Text(p.name),
+                            subtitle: Text(
+                              '${p.source == 'ai' ? 'AI 生成' : '手动创建'} · ${fmtDate(DateTime.fromMillisecondsSinceEpoch(p.createdAt * 1000))}',
+                            ),
+                            onTap: () async {
+                              await ref2.read(databaseProvider).setActivePlan(p.id);
+                            },
+                            trailing: IconButton(
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () async {
+                                final ok = await showDialog<bool>(
+                                  context: ctx,
+                                  builder: (dctx) => AlertDialog(
+                                    title: const Text('删除计划'),
+                                    content:
+                                        Text('确定删除「${p.name}」？该操作不可恢复。'),
+                                    actions: [
+                                      TextButton(
+                                          onPressed: () => Navigator.pop(dctx, false),
+                                          child: const Text('取消')),
+                                      FilledButton(
+                                          onPressed: () => Navigator.pop(dctx, true),
+                                          child: const Text('删除')),
+                                    ],
+                                  ),
+                                );
+                                if (ok == true) {
+                                  await ref2.read(databaseProvider).deletePlan(p.id);
+                                }
+                              },
+                            ),
+                          )),
+                    ],
+                  ),
+                ),
               const Divider(),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -126,8 +148,11 @@ class WorkoutPage extends ConsumerWidget {
                     icon: const Icon(Icons.auto_awesome),
                     label: const Text('AI 生成新计划'),
                     onPressed: () {
-                      Navigator.pop(ctx);
-                      _goGenerate(ctx);
+                      // L-07：pop 与 push 用同一个 Navigator，避免竞态
+                      rootNav.pop();
+                      rootNav.push(MaterialPageRoute(
+                        builder: (_) => const PlanGeneratePage(),
+                      ));
                     },
                   ),
                 ),
@@ -186,6 +211,7 @@ class _WeekView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final daysAsync = ref.watch(planDaysProvider(plan.id));
+    final hintAsync = ref.watch(workoutRefreshHintProvider(currentWeekStart()));
     final todayWeekday = DateTime.now().weekday;
     final scheme = Theme.of(context).colorScheme;
 
@@ -193,9 +219,50 @@ class _WeekView extends ConsumerWidget {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('加载失败：$e')),
       data: (days) {
+        final hint = hintAsync.value;
         return ListView(
           padding: const EdgeInsets.only(bottom: 96, top: 8),
           children: [
+            // 每周联动调整：生成后有新体重 / 新的一周 → 提示按最新体重重新生成
+            if (hint != null && hint.needs)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                child: Card(
+                  color: scheme.tertiaryContainer.withValues(alpha: 0.45),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                    child: Row(
+                      children: [
+                        Icon(Icons.update, size: 20, color: scheme.onTertiaryContainer),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            hint.latestWeight != null
+                                ? '${hint.reason}（最近体重 ${fmtWeight(hint.latestWeight!)}kg）'
+                                : hint.reason,
+                            style: TextStyle(
+                                fontSize: 13, color: scheme.onTertiaryContainer, height: 1.4),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonalIcon(
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const PlanGeneratePage(adjustMode: true),
+                            ),
+                          ),
+                          icon: const Icon(Icons.auto_fix_high, size: 16),
+                          label: const Text('按新体重调整'),
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
               child: Row(

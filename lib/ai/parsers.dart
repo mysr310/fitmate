@@ -65,6 +65,14 @@ double? asDouble(dynamic v) {
       RegExp(r'(\d),(\d{3})(?!\d)'),
       (m) => '${m[1]}${m[2]}',
     );
+    // L-05：优先取"带重量单位的数字"——「1个(约50g)」应取 50 而不是 1
+    // （长单位在前，避免千克被"克"抢先匹配）
+    final withUnit =
+        RegExp(r'(\d+(?:\.\d+)?)\s*(?:千克|公斤|毫升|克|kg|ml|mL|升|g|G|L)');
+    for (final m in withUnit.allMatches(cleaned)) {
+      final val = double.tryParse(m.group(1)!);
+      if (val != null) return val;
+    }
     final m = RegExp(r'-?\d+(\.\d+)?').firstMatch(cleaned);
     if (m != null) return double.tryParse(m.group(0)!);
   }
@@ -137,8 +145,8 @@ class FoodAiResult {
       for (final it in rawItems) {
         if (it is Map) {
           final g = FoodItemGuess.fromJson(Map<String, dynamic>.from(it));
-          // 全 0 且无名则跳过
-          if (g.name.isNotEmpty && g.name != '未知食物' || g.kcal > 0) {
+          // 全 0 且无名则跳过（加括号明确 && / || 优先级，L-05）
+          if ((g.name.isNotEmpty && g.name != '未知食物') || g.kcal > 0) {
             items.add(g);
           }
         }
@@ -297,3 +305,197 @@ WeeklyPlanAi parseWeeklyPlanAi(String raw) {
   if (json is Map) return WeeklyPlanAi.fromJson(Map<String, dynamic>.from(json));
   throw const FormatException('周计划格式不正确');
 }
+
+// ---------- 每周食谱 ----------
+
+class MealItemAi {
+  final String name;
+  final double? grams;
+  final double kcal;
+
+  MealItemAi({required this.name, required this.grams, required this.kcal});
+
+  factory MealItemAi.fromJson(dynamic raw) {
+    // 容忍模型直接给字符串（"燕麦粥50g"）
+    if (raw is String) {
+      return MealItemAi(name: raw.trim(), grams: null, kcal: 0);
+    }
+    if (raw is! Map) return MealItemAi(name: asString(raw), grams: null, kcal: 0);
+    final j = Map<String, dynamic>.from(raw);
+    return MealItemAi(
+      name: asString(j['name'] ?? j['food'] ?? j['食物'], '食物'),
+      grams: asDouble(j['grams'] ?? j['grams_g'] ?? j['weight_g'] ?? j['克数']),
+      kcal: asDouble(j['kcal'] ?? j['calories'] ?? j['热量']) ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'name': name, if (grams != null) 'grams': grams, 'kcal': kcal};
+}
+
+class MealSlotAi {
+  final int type; // 0早 1午 2晚 3加餐（与 FoodEntries.mealType 对齐）
+  final String time; // HH:mm
+  final List<MealItemAi> items;
+  final double kcal;
+  final String note;
+
+  MealSlotAi({
+    required this.type,
+    required this.time,
+    required this.items,
+    required this.kcal,
+    required this.note,
+  });
+
+  static int _typeFrom(dynamic v) {
+    // 容忍数字 0-3 与各类英文/中文写法
+    final n = asDouble(v);
+    if (n != null) {
+      final i = n.round();
+      if (i >= 0 && i <= 3) return i;
+    }
+    final s = asString(v).toLowerCase();
+    if (s.contains('breakfast') || s.contains('早')) return 0;
+    // L-05：先判加餐，避免「下午茶」因含"午"被误判为午餐
+    if (s.contains('snack') || s.contains('加餐') || s.contains('下午茶')) return 3;
+    if (s.contains('lunch') || s.contains('午')) return 1;
+    if (s.contains('dinner') || s.contains('supper') || s.contains('晚')) return 2;
+    return 3;
+  }
+
+  static String _defaultTime(int type) =>
+      const ['07:30', '12:00', '18:30', '10:00'][type.clamp(0, 3)];
+
+  factory MealSlotAi.fromJson(Map<String, dynamic> j) {
+    final type = _typeFrom(j['type'] ?? j['slot'] ?? j['meal'] ?? j['餐次']);
+    final rawItems = j['items'] ?? j['foods'] ?? j['食物'] ?? [];
+    final items = <MealItemAi>[];
+    if (rawItems is List) {
+      for (final it in rawItems) {
+        final m = MealItemAi.fromJson(it);
+        if (m.name.isNotEmpty) items.add(m);
+      }
+    }
+    return MealSlotAi(
+      type: type,
+      time: _timeOr(_timeFrom(j['time'] ?? j['用餐时间']), type),
+      items: items,
+      kcal: asDouble(j['kcal'] ?? j['calories'] ?? j['热量']) ??
+          items.fold<double>(0, (s, e) => s + e.kcal),
+      note: asString(j['note'] ?? j['备注'] ?? j['tips']),
+    );
+  }
+
+  static String _timeFrom(dynamic v) {
+    final s = asString(v);
+    // L-05：兼容「晚上7点」「中午12点半」等无冒号写法
+    final hm = RegExp(r'(\d{1,2})[:：](\d{2})').firstMatch(s);
+    if (hm != null) {
+      final hh = int.parse(hm.group(1)!).clamp(0, 23);
+      final mm = int.parse(hm.group(2)!).clamp(0, 59);
+      return '${hh.toString().padLeft(2, '0')}:${mm.toString().padLeft(2, '0')}';
+    }
+    final oclock = RegExp(r'(\d{1,2})\s*点半?').firstMatch(s);
+    if (oclock != null) {
+      var hh = int.parse(oclock.group(1)!);
+      // 「晚上7点」→ 19:00；「早上7点/中午12点」不变
+      if (hh < 12 && (s.contains('晚') || s.contains('夜') || s.contains('下'))) {
+        hh += 12;
+      }
+      if (hh >= 0 && hh <= 23) {
+        return '${hh.toString().padLeft(2, '0')}:${s.contains('点半') ? '30' : '00'}';
+      }
+    }
+    return '';
+  }
+
+  static String _timeOr(String t, int type) =>
+      t.isEmpty ? _defaultTime(type) : t;
+
+  Map<String, dynamic> toJson() => {
+        'type': type,
+        'time': time,
+        'items': [for (final i in items) i.toJson()],
+        'kcal': kcal,
+        if (note.isNotEmpty) 'note': note,
+      };
+}
+
+class MealDayAi {
+  final int weekday;
+  final List<MealSlotAi> meals;
+  final double kcal;
+
+  MealDayAi({required this.weekday, required this.meals, required this.kcal});
+
+  factory MealDayAi.fromJson(Map<String, dynamic> j) {
+    final raw = j['meals'] ?? j['餐次'] ?? [];
+    final meals = <MealSlotAi>[];
+    if (raw is List) {
+      for (final m in raw) {
+        if (m is Map) meals.add(MealSlotAi.fromJson(Map<String, dynamic>.from(m)));
+      }
+    }
+    final kcal = asDouble(j['kcal'] ?? j['calories'] ?? j['热量']) ??
+        meals.fold<double>(0, (s, e) => s + e.kcal);
+    return MealDayAi(weekday: _weekdayFrom(j['weekday'] ?? j['day'] ?? j['周几']), meals: meals, kcal: kcal);
+  }
+
+  Map<String, dynamic> toJson() =>
+      {'weekday': weekday, 'meals': [for (final m in meals) m.toJson()], 'kcal': kcal};
+}
+
+/// 一周食谱内容（存库为 JSON）
+class MealPlanContentAi {
+  final String title;
+  final double? targetKcal;
+  final List<MealDayAi> days;
+  final String tips;
+
+  MealPlanContentAi({
+    required this.title,
+    required this.targetKcal,
+    required this.days,
+    required this.tips,
+  });
+
+  factory MealPlanContentAi.fromJson(Map<String, dynamic> j) {
+    final rawDays = j['days'] ?? j['schedule'] ?? [];
+    final days = <MealDayAi>[];
+    if (rawDays is List) {
+      for (final d in rawDays) {
+        if (d is Map) days.add(MealDayAi.fromJson(Map<String, dynamic>.from(d)));
+      }
+    }
+    // 补全缺失的星期（空日不崩溃，UI 显示"暂无安排"）
+    final byWeekday = <int, MealDayAi>{};
+    for (final d in days) {
+      byWeekday.putIfAbsent(d.weekday, () => d);
+    }
+    final complete = List<MealDayAi>.generate(
+      7,
+      (i) => byWeekday[i + 1] ?? MealDayAi(weekday: i + 1, meals: [], kcal: 0),
+    );
+    return MealPlanContentAi(
+      title: asString(j['title'] ?? j['name'], '本周食谱'),
+      targetKcal: asDouble(j['target_kcal'] ?? j['targetKcal'] ?? j['每日热量目标']),
+      days: complete,
+      tips: asString(j['tips'] ?? j['说明'] ?? j['notes']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        if (targetKcal != null) 'target_kcal': targetKcal,
+        'days': [for (final d in days) d.toJson()],
+        if (tips.isNotEmpty) 'tips': tips,
+      };
+
+  static MealPlanContentAi fromJsonString(String s) {
+    final j = extractJson(s);
+    if (j is Map) return MealPlanContentAi.fromJson(Map<String, dynamic>.from(j));
+    throw const FormatException('食谱内容格式不正确');
+  }
+}
+
+MealPlanContentAi parseMealPlanAi(String raw) => MealPlanContentAi.fromJsonString(raw);

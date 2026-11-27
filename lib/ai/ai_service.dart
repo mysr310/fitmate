@@ -15,10 +15,11 @@ class FoodAiService {
   FoodAiService(this._ref);
   final Ref _ref;
 
-  ({AiEndpoint endpoint, String model}) _requireVision() {
+  ({AiEndpoint endpoint, String model, String? effort}) _requireVision() {
     final slots = _ref.read(aiSlotServiceProvider);
     final endpoint = slots.endpointFor(AiSlotService.slotVision);
     final model = slots.modelFor(AiSlotService.slotVision);
+    final effort = slots.effortFor(AiSlotService.slotVision);
     if (endpoint == null || model == null) {
       throw AiException('尚未配置「食物识别」AI 模型，请到 我的 → AI 配置 完成设置');
     }
@@ -26,11 +27,11 @@ class FoodAiService {
     if (endpoint.apiKey.trim().isEmpty) {
       throw AiException('API Key 缺失（备份恢复后需要重新粘贴），请到 我的 → AI 配置 补填');
     }
-    return (endpoint: endpoint, model: model);
+    return (endpoint: endpoint, model: model, effort: effort);
   }
 
   Future<FoodAiResult> analyzePhoto(Uint8List bytes, {String mime = 'image/jpeg'}) async {
-    final (endpoint: endpoint, model: model) = _requireVision();
+    final (endpoint: endpoint, model: model, effort: effort) = _requireVision();
     final client = _ref.read(aiClientProvider);
     final b64 = base64Encode(bytes);
     final raw = await client.chat(
@@ -43,12 +44,13 @@ class FoodAiService {
       jsonMode: true,
       temperature: 0.2,
       timeoutSeconds: 120,
+      reasoningEffort: effort,
     );
     return parseFoodAi(raw);
   }
 
   Future<FoodAiResult> analyzeText(String text) async {
-    final (endpoint: endpoint, model: model) = _requireVision();
+    final (endpoint: endpoint, model: model, effort: effort) = _requireVision();
     final client = _ref.read(aiClientProvider);
     final raw = await client.chat(
       endpoint: endpoint,
@@ -60,6 +62,7 @@ class FoodAiService {
       jsonMode: true,
       temperature: 0.2,
       timeoutSeconds: 60,
+      reasoningEffort: effort,
     );
     return parseFoodAi(raw);
   }
@@ -136,11 +139,81 @@ class PlanAiService {
       jsonMode: true,
       temperature: 0.7,
       timeoutSeconds: 180,
+      reasoningEffort: slots.effortFor(AiSlotService.slotPlan),
     );
     return parseWeeklyPlanAi(raw);
+  }
+}
+
+/// 每周食谱生成服务（复用「计划 / 食谱生成」模型槽位）
+class MealAiService {
+  MealAiService(this._ref);
+  final Ref _ref;
+
+  Future<MealPlanContentAi> generate({String preference = ''}) async {
+    final slots = _ref.read(aiSlotServiceProvider);
+    final endpoint = slots.endpointFor(AiSlotService.slotPlan);
+    final model = slots.modelFor(AiSlotService.slotPlan);
+    if (endpoint == null || model == null) {
+      throw AiException('尚未配置「计划 / 食谱生成」AI 模型，请到 我的 → AI 配置 完成设置');
+    }
+    if (endpoint.apiKey.trim().isEmpty) {
+      throw AiException('API Key 缺失（备份恢复后需要重新粘贴），请到 我的 → AI 配置 补填');
+    }
+    final profile = await _ref.read(profileProvider.future);
+    if (profile == null) {
+      throw AiException('请先完成 身体档案 填写');
+    }
+    final db = _ref.read(databaseProvider);
+    // 以最近一次体重记录为准（B3 同款原则）
+    final latestWeight = await db.latestWeight() ?? profile.weightKg;
+    final trend = await _ref.read(weightTrendProvider.future);
+    final budget = await _ref.read(budgetProvider.future);
+    if (budget == null) {
+      throw AiException('缺少热量预算，请先完成 身体档案 填写');
+    }
+    // 本周训练安排（与训练计划联动：训练日碳水多、休息日少）
+    String trainingSummary = '暂无训练计划';
+    final plan = await db.getActivePlan();
+    if (plan != null) {
+      final days = await db.getPlanDays(plan.id);
+      trainingSummary = days
+          .map((d) =>
+              '${weekdayName(d.weekday)}：${d.isRest ? '休息日' : (d.title.isEmpty ? '训练日' : d.title)}')
+          .join('；');
+    }
+    final sex = profile.sex == 'male' ? '男' : '女';
+
+    final client = _ref.read(aiClientProvider);
+    final raw = await client.chat(
+      endpoint: endpoint,
+      model: model,
+      messages: [
+        AiMessage.system(Prompts.mealPlanSystem),
+        AiMessage.userText(Prompts.mealPlanUserContext(
+          sex: sex,
+          age: profile.age,
+          heightCm: profile.heightCm,
+          weightKg: latestWeight,
+          targetWeightKg: profile.targetWeightKg,
+          goalLabel: goalFrom(profile.goal).label,
+          kcalTarget: budget.kcalTarget,
+          proteinTarget: budget.proteinTarget,
+          weightTrend: trend,
+          trainingSummary: trainingSummary,
+          preference: preference,
+        )),
+      ],
+      jsonMode: true,
+      temperature: 0.6,
+      timeoutSeconds: 180,
+      reasoningEffort: slots.effortFor(AiSlotService.slotPlan),
+    );
+    return parseMealPlanAi(raw);
   }
 }
 
 final aiClientProvider = Provider<AiClient>((ref) => AiClient(Dio()));
 final foodAiServiceProvider = Provider<FoodAiService>((ref) => FoodAiService(ref));
 final planAiServiceProvider = Provider<PlanAiService>((ref) => PlanAiService(ref));
+final mealAiServiceProvider = Provider<MealAiService>((ref) => MealAiService(ref));
