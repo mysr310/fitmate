@@ -197,14 +197,16 @@ final selectedDateProvider =
     NotifierProvider<SelectedDateNotifier, String>(() => SelectedDateNotifier());
 
 // ---------- 饮食 ----------
+// R3 M-04：按日期/ID 分片的 family provider 全部 autoDispose，
+// 避免长期浏览累积 Drift 流订阅（全局单例 provider 不受影响）
 
 final foodEntriesProvider =
-    StreamProvider.family<List<FoodEntry>, String>((ref, date) {
+    StreamProvider.autoDispose.family<List<FoodEntry>, String>((ref, date) {
   return ref.watch(databaseProvider).watchFoodEntries(date);
 });
 
 final intakeTotalsProvider =
-    Provider.family<IntakeTotals, String>((ref, date) {
+    Provider.autoDispose.family<IntakeTotals, String>((ref, date) {
   final entries = ref.watch(foodEntriesProvider(date)).value ?? const [];
   double k = 0, p = 0, f = 0, c = 0;
   for (final e in entries) {
@@ -230,12 +232,12 @@ final activePlanProvider = StreamProvider<WorkoutPlan?>(
 );
 
 final planDaysProvider =
-    StreamProvider.family<List<PlanDay>, int>((ref, planId) {
+    StreamProvider.autoDispose.family<List<PlanDay>, int>((ref, planId) {
   return ref.watch(databaseProvider).watchPlanDays(planId);
 });
 
 final exercisesOfDayProvider =
-    StreamProvider.family<List<PlanExercise>, int>((ref, dayId) {
+    StreamProvider.autoDispose.family<List<PlanExercise>, int>((ref, dayId) {
   return ref.watch(databaseProvider).watchExercisesOfDay(dayId);
 });
 
@@ -248,7 +250,7 @@ final workoutLogsProvider = StreamProvider<List<WorkoutLog>>(
 );
 
 final exercisesOfLogProvider =
-    StreamProvider.family<List<ExerciseLog>, int>((ref, logId) {
+    StreamProvider.autoDispose.family<List<ExerciseLog>, int>((ref, logId) {
   return ref.watch(databaseProvider).watchExercisesOfLog(logId);
 });
 
@@ -292,7 +294,8 @@ final equipmentListProvider = StreamProvider<List<EquipmentItem>>((ref) {
 
 // ---------- 每周食谱 ----------
 
-final mealPlanProvider = StreamProvider.family<MealPlan?, String>((ref, weekStart) {
+final mealPlanProvider =
+    StreamProvider.autoDispose.family<MealPlan?, String>((ref, weekStart) {
   return ref.watch(databaseProvider).watchMealPlan(weekStart);
 });
 
@@ -344,7 +347,7 @@ RefreshHint planRefreshHint({
 /// 训练计划：生成时间早于最近体重记录日期，或不在本周 → 建议刷新。
 /// family 按 weekStart 键控：跨周一零点后传入新的 weekStart 即重算（避免缓存过期）。
 final workoutRefreshHintProvider =
-    FutureProvider.family<RefreshHint, String>((ref, weekStart) async {
+    FutureProvider.autoDispose.family<RefreshHint, String>((ref, weekStart) async {
   final plan = await ref.watch(activePlanProvider.future);
   if (plan == null) return const RefreshHint(needs: false, reason: '');
   final latest = await ref.watch(latestWeightLogProvider.future);
@@ -358,7 +361,7 @@ final workoutRefreshHintProvider =
 
 /// 每周食谱：同上
 final mealRefreshHintProvider =
-    FutureProvider.family<RefreshHint, String>((ref, weekStart) async {
+    FutureProvider.autoDispose.family<RefreshHint, String>((ref, weekStart) async {
   final plan = await ref.watch(mealPlanProvider(weekStart).future);
   final latest = await ref.watch(latestWeightLogProvider.future);
   // H-01：已有食谱时不能再带 emptyReason，否则"还没有本周食谱"永远为真，

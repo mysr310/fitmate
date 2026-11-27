@@ -339,6 +339,42 @@ class BackupService {
   /// epoch 秒的合理上限（2100 年）
   static const int _maxEpochSeconds = 4102444800;
 
+  /// R3 M-05：整型列必须严格为 int（1.5 会在 fromJson<int> 抛 TypeError）
+  static const Map<String, List<String>> _intRowKeys = {
+    'profiles': ['id', 'age', 'createdAt'],
+    'ai_configs': ['id', 'createdAt'],
+    'workout_plans': ['id', 'createdAt'],
+    'plan_days': ['id', 'planId', 'weekday'],
+    'plan_exercises': ['id', 'dayId', 'sets', 'restSeconds', 'orderIdx'],
+    'workout_logs': ['id', 'startedAt'],
+    'exercise_logs': ['id', 'workoutLogId', 'plannedSets', 'doneSets', 'orderIdx'],
+    'foods': ['id', 'useCount', 'lastUsedAt'],
+    'food_entries': ['id', 'mealType', 'createdAt'],
+    'weight_logs': ['id'],
+    'meal_plans': ['id', 'createdAt'],
+    'equipment_items': ['id'],
+  };
+
+  /// R3 M-05：double 列出现时必须是有限数字
+  static const Map<String, List<String>> _doubleRowKeys = {
+    'profiles': ['heightCm', 'weightKg', 'proteinPerKg'],
+    'foods': ['kcal100', 'protein100', 'fat100', 'carb100'],
+    'food_entries': ['kcal', 'proteinG', 'fatG', 'carbG'],
+    'weight_logs': ['weightKg'],
+    'meal_plans': ['baseWeightKg'],
+  };
+
+  /// R3 M-05：可空数值列出现时也必须是有限数字（"oops" 会让 fromJson 崩）
+  static const Map<String, List<String>> _optionalNumRowKeys = {
+    'profiles': ['targetWeightKg'],
+    'workout_logs': ['completedAt'],
+    'food_entries': ['grams'],
+    'foods': ['servingGrams'],
+    'plan_exercises': ['weightKg'],
+    'exercise_logs': ['plannedWeightKg', 'doneWeightKg'],
+    'meal_plans': ['targetKcal'],
+  };
+
   void _validateTables(Map<String, dynamic> tables, int version) {
     final required = [
       ..._requiredTables,
@@ -376,6 +412,45 @@ class BackupService {
           if (val is num && (val < 0 || val > _maxEpochSeconds)) {
             throw Exception(
                 '备份数据损坏：表 "$name" 第 ${i + 1} 行时间戳 "$k" 超出合理范围');
+          }
+        }
+        // R3 M-05：整型列严格 int、double 列有限数、可空数值列出现时必须合法
+        for (final k in (_intRowKeys[name] ?? const <String>[])) {
+          final val = row[k];
+          if (row.containsKey(k) && val is! int) {
+            throw Exception(
+                '备份数据损坏：表 "$name" 第 ${i + 1} 行字段 "$k" 必须是整数');
+          }
+        }
+        for (final k in (_doubleRowKeys[name] ?? const <String>[])) {
+          final val = row[k];
+          if (val is! num || val.isNaN || val.isInfinite) {
+            throw Exception(
+                '备份数据损坏：表 "$name" 第 ${i + 1} 行字段 "$k" 不是有效数字');
+          }
+        }
+        for (final k in (_optionalNumRowKeys[name] ?? const <String>[])) {
+          final val = row[k];
+          if (row.containsKey(k) && val != null) {
+            if (val is! num || val.isNaN || val.isInfinite) {
+              throw Exception(
+                  '备份数据损坏：表 "$name" 第 ${i + 1} 行字段 "$k" 不是有效数字');
+            }
+          }
+        }
+        // R3 M-05：食谱内容必须是合法 JSON 对象，坏内容提前拦截而不是进库
+        if (name == 'meal_plans') {
+          final cj = row['contentJson'];
+          if (cj is String && cj.isNotEmpty) {
+            try {
+              final decoded = jsonDecode(cj);
+              if (decoded is! Map) {
+                throw const FormatException('not an object');
+              }
+            } catch (_) {
+              throw Exception(
+                  '备份数据损坏：表 "meal_plans" 第 ${i + 1} 行的食谱内容不是合法 JSON');
+            }
           }
         }
       }
@@ -471,7 +546,27 @@ class BackupService {
               ((b['createdAt'] as num?) ?? 0).compareTo((a['createdAt'] as num?) ?? 0));
         if (profiles.isNotEmpty &&
             (overwrite || (await db.select(db.profiles).get()).isEmpty)) {
-          final p0 = Profile.fromJson(Map<String, dynamic>.from(profiles.first));
+          // R3 M-05：档案业务字段钳制到合理范围（历史备份可能有越界值）
+          final p0row = profiles.first;
+          final ageVal = p0row['age'];
+          final heightVal = p0row['heightCm'];
+          final weightVal = p0row['weightKg'];
+          final proteinVal = p0row['proteinPerKg'];
+          final targetVal = p0row['targetWeightKg'];
+          if (ageVal is num) p0row['age'] = ageVal.round().clamp(1, 120);
+          if (heightVal is num) {
+            p0row['heightCm'] = heightVal.toDouble().clamp(50.0, 250.0);
+          }
+          if (weightVal is num) {
+            p0row['weightKg'] = weightVal.toDouble().clamp(1.0, 500.0);
+          }
+          if (proteinVal is num) {
+            p0row['proteinPerKg'] = proteinVal.toDouble().clamp(0.3, 6.0);
+          }
+          if (targetVal is num && (targetVal < 20 || targetVal > 300)) {
+            p0row['targetWeightKg'] = null; // 越界目标清空而不是带病入库
+          }
+          final p0 = Profile.fromJson(Map<String, dynamic>.from(p0row));
           await db.into(db.profiles).insert(p0, mode: InsertMode.insertOrReplace);
           counts['profiles'] = 1;
         }
@@ -832,10 +927,18 @@ class BackupService {
 
   /// 导出时剥离接口档案中的敏感信息：API Key + 请求头里的凭证类字段（L-08）。
   /// 保持承诺「备份文件不含 Key」。
+  /// R3 L-12：补充常见凭证头名。
   static const _sensitiveHeaderKeys = {
     'authorization',
     'proxy-authorization',
     'x-api-key',
+    'api-key',
+    'apikey',
+    'x-auth-token',
+    'auth-token',
+    'access-token',
+    'x-goog-api-key',
+    'openai-api-key',
     'cookie',
     'set-cookie',
   };

@@ -27,8 +27,15 @@ class DailyBudget {
     required GoalType goal,
     double proteinPerKg = 1.8,
   }) {
+    // R3 M-01：防御性钳制 —— 即使历史数据/外部输入带了越界值，
+    // 计算结果也永远是有限数（fmtKcal 对 Infinity 会抛异常导致首页红屏）
+    final ageSafe = age.clamp(1, 120).toDouble();
+    final heightSafe = heightCm.isFinite ? heightCm.clamp(50.0, 250.0) : 170.0;
+    final weightSafe = weightKg.isFinite ? weightKg.clamp(1.0, 500.0) : 65.0;
+    final proteinSafe =
+        proteinPerKg.isFinite ? proteinPerKg.clamp(0.3, 6.0) : 1.8;
     final male = sex == 'male';
-    final bmr = 10 * weightKg + 6.25 * heightCm - 5 * age + (male ? 5 : -161);
+    final bmr = 10 * weightSafe + 6.25 * heightSafe - 5 * ageSafe + (male ? 5 : -161);
     final tdee = bmr * activity.factor;
     final kcalTarget = switch (goal) {
       GoalType.cut => tdee * 0.85,
@@ -38,7 +45,7 @@ class DailyBudget {
     // 先应用 1200 千卡保底，再据此推导脂肪/碳水目标：
     // 否则三大营养素供能之和会与展示的热量目标对不上。
     final target = kcalTarget < 1200 ? 1200.0 : kcalTarget;
-    final proteinTarget = weightKg * proteinPerKg;
+    final proteinTarget = weightSafe * proteinSafe;
     final fatTarget = target * 0.25 / 9;
     final carbTarget = (target - proteinTarget * 4 - fatTarget * 9) / 4;
     return DailyBudget(

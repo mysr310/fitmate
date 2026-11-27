@@ -123,7 +123,7 @@ class SettingsPage extends ConsumerWidget {
           const Padding(
             padding: EdgeInsets.all(16),
             child: Center(
-              child: Text('健身管家 v1.0 · 数据仅存本机，可通过备份迁移',
+              child: Text('健身管家 v1.1.0 · 数据仅存本机，可通过备份迁移',
                   style: TextStyle(fontSize: 11)),
             ),
           ),

@@ -48,7 +48,8 @@ class LanTransferServer {
 
   String _randomToken() {
     final rnd = Random.secure();
-    return List.generate(6, (_) => '0123456789abcdef'[rnd.nextInt(16)]).join();
+    // R3 L-11：token 从 24bit 提升到 128bit（32 位 hex），降低暴力枚举风险
+    return List.generate(32, (_) => '0123456789abcdef'[rnd.nextInt(16)]).join();
   }
 
   bool _authorized(Request req) => req.url.queryParameters['k'] == _token;
@@ -167,7 +168,9 @@ async function upload(f){
 
     // A8 + R3-低12：流式接收——先写临时文件，边收边限大小；
     // 不再把整个文件累积在内存里（低内存设备 OOM 风险）
-    final tmp = File(p.join(dirPath, '$safe.tmp'));
+    // R3 L-11：临时文件名带唯一后缀，并发上传不会互相覆盖
+    final tmp = File(p.join(dirPath,
+        '${DateTime.now().microsecondsSinceEpoch}_$safe.tmp'));
     final sink = tmp.openWrite();
     try {
       var total = 0;

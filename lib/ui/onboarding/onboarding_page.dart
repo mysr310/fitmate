@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/validators.dart';
 import '../../core/utils.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
@@ -72,7 +73,19 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
     _finishing = true;
     try {
       final db = ref.read(databaseProvider);
-      final target = double.tryParse(_targetCtrl.text.trim());
+      // R3 L-09：目标体重校验 —— 非法值提示而非静默写入/清空
+      final targetRaw = _targetCtrl.text.trim();
+      final target = targetRaw.isEmpty ? null : parseFinite(targetRaw);
+      if (targetRaw.isNotEmpty) {
+        final err = validateRange(target, 20, 300, '目标体重');
+        if (err != null) {
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text(err)));
+          }
+          return;
+        }
+      }
       await db.saveProfile(ProfilesCompanion.insert(
         name: Value(_nameCtrl.text.trim().isEmpty ? '健身者' : _nameCtrl.text.trim()),
         sex: _sex,
@@ -92,6 +105,12 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
       }
       if (mounted && Navigator.of(context).canPop()) {
         Navigator.pop(context); // 重新初始化场景：保存后返回
+      }
+    } catch (e) {
+      // R3 L-09：建档失败给用户明确提示，而不是未捕获异步异常
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存失败：$e')));
       }
     } finally {
       _finishing = false;

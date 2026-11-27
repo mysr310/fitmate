@@ -27,18 +27,26 @@ class PhotoStore {
   }
 
   /// 相对路径 → 绝对路径（不存在则返回 null）
+  /// R3 L-03：路径归一化 + 目录包含校验，防止备份里的 `../` 逃出 food_photos
   Future<String?> resolve(String relPath) async {
     if (relPath.isEmpty) return null;
     final docs = _baseDirOverride ?? await getApplicationDocumentsDirectory();
-    final f = File(p.join(docs.path, relPath));
+    final target = p.normalize(p.join(docs.path, relPath));
+    final allowed = p.normalize(p.join(docs.path, 'food_photos'));
+    if (!p.isWithin(allowed, target)) return null; // 路径穿越 → 拒绝
+    final f = File(target);
     return await f.exists() ? f.path : null;
   }
 
   /// 删除一张已保存的照片（事务回滚时清理用；文件不存在视为成功）
+  /// R3 L-03：同 resolve 的目录包含校验
   Future<void> delete(String relPath) async {
     if (relPath.isEmpty) return;
     final docs = _baseDirOverride ?? await getApplicationDocumentsDirectory();
-    final f = File(p.join(docs.path, relPath));
+    final target = p.normalize(p.join(docs.path, relPath));
+    final allowed = p.normalize(p.join(docs.path, 'food_photos'));
+    if (!p.isWithin(allowed, target)) return; // 路径穿越 → 拒绝
+    final f = File(target);
     if (await f.exists()) await f.delete();
   }
 

@@ -39,7 +39,8 @@ class _FoodTextPageState extends State<FoodTextPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('文字描述这一餐')),
-      body: Padding(
+      // R3 L-10：键盘弹出时小屏可能溢出，改用可滚动容器
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [

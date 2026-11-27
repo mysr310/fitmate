@@ -1,5 +1,5 @@
 import 'package:drift/drift.dart' show Value;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,8 +12,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (kIsWeb) {
     await loadWebCjkFont();
-    // 冒烟测试后门：?autofill=1 直接以默认档案建档
-    if (Uri.base.queryParameters.containsKey('autofill')) {
+    // R3 M-08：冒烟测试后门收紧 —— 仅调试构建生效，且只在「数据库为空」时
+    // 建演示档案；绝不覆盖真实用户数据
+    if (kDebugMode && Uri.base.queryParameters.containsKey('autofill')) {
       try {
         await _bootstrapDemoProfile();
       } catch (e) {
@@ -27,6 +28,9 @@ Future<void> main() async {
 Future<void> _bootstrapDemoProfile() async {
   final db = AppDatabase();
   try {
+    // 仅空库时建档；已有真实档案时什么都不做
+    final existing = await db.getProfile();
+    if (existing != null) return;
     await db.saveProfile(ProfilesCompanion.insert(
       name: const Value('测试用户'),
       sex: 'male',

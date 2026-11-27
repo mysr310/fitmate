@@ -2,11 +2,13 @@ import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../ai/ai_service.dart';
 import '../../ai/parsers.dart';
 import '../../core/utils.dart';
+import '../../core/validators.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
 
@@ -49,8 +51,39 @@ class _EditableItem {
 
   bool get isValid => name.text.trim().isNotEmpty;
 
-  double get kcalValue => double.tryParse(kcal.text) ?? 0;
-  double? get gramsValue => double.tryParse(grams.text);
+  /// R3 M-02：数值必须有限且在合理区间（拒绝负数/NaN/Infinity/超大值）
+  bool get valuesValid {
+    final g = parseFinite(grams.text);
+    if (grams.text.trim().isNotEmpty && (g == null || g < 0 || g > 5000)) return false;
+    final k = parseFinite(kcal.text);
+    if (k == null || k < 0 || k > 10000) return false;
+    for (final c in [protein, fat, carb]) {
+      final v = parseFinite(c.text);
+      if (v == null || v < 0 || v > 1000) return false;
+    }
+    return true;
+  }
+
+  /// 非法字段的人类可读提示（保存失败时展示）
+  String get invalidReason {
+    if (!isValid) return '有食物缺少名称';
+    if (grams.text.trim().isNotEmpty) {
+      final g = parseFinite(grams.text);
+      if (g == null || g < 0 || g > 5000) return '克数需在 0-5000 之间';
+    }
+    final k = parseFinite(kcal.text);
+    if (k == null || k < 0 || k > 10000) return '热量需在 0-10000 千卡之间';
+    return '蛋白质/脂肪/碳水需在 0-1000 之间';
+  }
+
+  double get kcalValue => parseFinite(kcal.text) ?? 0;
+  double? get gramsValue {
+    if (grams.text.trim().isEmpty) return null;
+    final g = parseFinite(grams.text);
+    // 非法/负数克数不落库（valuesValid 已拦截，这里兜底）
+    if (g == null || g < 0 || g > 5000) return null;
+    return g;
+  }
 }
 
 /// 保存用的不可变快照（A2：任何 await 之前先固化表单内容，
@@ -204,7 +237,21 @@ class _FoodConfirmPageState extends ConsumerState<FoodConfirmPage> {
 
   Future<void> _save() async {
     if (_saving) return; // R3-低11：setState 生效前的连点窗口
-    final validItems = _items.where((i) => i.isValid && i.kcalValue > 0).toList();
+    // R3 M-02：名称 + 热量 + 数值合法性三重校验，非法项给出行号提示
+    final validItems = <_EditableItem>[];
+    for (var i = 0; i < _items.length; i++) {
+      final it = _items[i];
+      final named = it.isValid && it.kcalValue > 0;
+      if (!named) continue;
+      if (!it.valuesValid) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('第 ${i + 1} 项数值不合法：${it.invalidReason}'),
+          duration: const Duration(seconds: 4),
+        ));
+        return;
+      }
+      validItems.add(it);
+    }
     if (validItems.isEmpty) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('请至少填写一条有效记录（名称 + 热量）')));
@@ -217,9 +264,9 @@ class _FoodConfirmPageState extends ConsumerState<FoodConfirmPage> {
           name: it.name.text.trim(),
           grams: it.gramsValue,
           kcal: it.kcalValue,
-          protein: double.tryParse(it.protein.text) ?? 0,
-          fat: double.tryParse(it.fat.text) ?? 0,
-          carb: double.tryParse(it.carb.text) ?? 0,
+          protein: parseFinite(it.protein.text) ?? 0,
+          fat: parseFinite(it.fat.text) ?? 0,
+          carb: parseFinite(it.carb.text) ?? 0,
         ),
     ];
     final mealIndex = _meal.index;
@@ -525,6 +572,12 @@ class _FoodConfirmPageState extends ConsumerState<FoodConfirmPage> {
         child: TextField(
           controller: ctrl,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          // R3 M-02：只允许数字与小数点（负号/科学计数法无法粘贴进来）
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+          ],
+          // R3 L-06：输入即时刷新底部合计
+          onChanged: (_) => setState(() {}),
           decoration: InputDecoration(labelText: label, isDense: true),
         ),
       ),

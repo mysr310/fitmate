@@ -160,10 +160,15 @@ class _MacroRow extends StatelessWidget {
           const SizedBox(width: 8),
           SizedBox(
             width: 70,
-            child: Text(
-              '${fmtKcal(value)}${target != null ? '/${fmtKcal(target!)}g' : ''}',
-              style: TextStyle(fontSize: 11, color: scheme.outline),
-              textAlign: TextAlign.right,
+            // R3 L-02：窄屏/大字号下数值区自适应缩放，防溢出
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(
+                '${fmtKcal(value)}${target != null ? '/${fmtKcal(target!)}g' : ''}',
+                style: TextStyle(fontSize: 11, color: scheme.outline),
+                textAlign: TextAlign.right,
+              ),
             ),
           ),
         ],

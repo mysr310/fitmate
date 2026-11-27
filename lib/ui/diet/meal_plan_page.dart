@@ -20,6 +20,9 @@ class MealPlanPage extends ConsumerStatefulWidget {
 
 class _MealPlanPageState extends ConsumerState<MealPlanPage> {
   bool _busy = false;
+  // R3 L-05：weekStart 固化在 State，页面停留期间跨周不静默切换；
+  // 顶部提供"切换到本周"入口，生成请求也固定写入发起时那一周
+  late String _weekStart = currentWeekStart();
 
   Future<void> _generate() async {
     if (_busy) return;
@@ -28,7 +31,7 @@ class _MealPlanPageState extends ConsumerState<MealPlanPage> {
       final db = ref.read(databaseProvider);
       // L-03：发起请求前固化 weekStart / 最近体重 / 预算快照，
       // 避免 AI 返回跨过周一同夜/体重变化导致内容与元数据错位
-      final weekStart = currentWeekStart();
+      final weekStart = _weekStart;
       final latest = await ref.read(latestWeightLogProvider.future);
       final profile = await ref.read(profileProvider.future);
       final budgetSnapshot = ref.read(budgetProvider).value;
@@ -42,8 +45,13 @@ class _MealPlanPageState extends ConsumerState<MealPlanPage> {
       ));
       if (!mounted) return; // L-01：invalidate/ref 都不能跨 dispose 使用
       ref.invalidate(mealRefreshHintProvider(weekStart));
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('本周食谱已生成，可以在下方查看每天安排')));
+      final crossWeek = weekStart != currentWeekStart();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(crossWeek
+            ? '已生成该周食谱（当前周尚未生成，可点顶部「切换到本周」）'
+            : '本周食谱已生成，可以在下方查看每天安排'),
+        duration: const Duration(seconds: 4),
+      ));
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -60,12 +68,13 @@ class _MealPlanPageState extends ConsumerState<MealPlanPage> {
   Widget build(BuildContext context) {
     // M-01：与训练页一致监听跨午夜/跨周刷新，防止页面挂着过周一后仍展示上一周
     ref.watch(uiRefreshProvider);
-    final weekStart = currentWeekStart();
+    final weekStart = _weekStart;
     final planAsync = ref.watch(mealPlanProvider(weekStart));
     final hintAsync = ref.watch(mealRefreshHintProvider(weekStart));
     final budget = ref.watch(budgetProvider).value;
     final scheme = Theme.of(context).colorScheme;
     final todayWeekday = DateTime.now().weekday;
+    final isStaleWeek = weekStart != currentWeekStart();
 
     return Scaffold(
       appBar: AppBar(title: const Text('每周食谱')),
@@ -79,6 +88,8 @@ class _MealPlanPageState extends ConsumerState<MealPlanPage> {
               busy: _busy,
               latestWeight: hint?.latestWeight,
               onGenerate: _generate,
+              staleWeek: isStaleWeek,
+              onBackToCurrent: () => setState(() => _weekStart = currentWeekStart()),
             );
           }
           MealPlanContentAi content;
@@ -203,11 +214,15 @@ class _EmptyMealPlan extends StatelessWidget {
   final bool busy;
   final double? latestWeight;
   final VoidCallback onGenerate;
+  final bool staleWeek;
+  final VoidCallback onBackToCurrent;
 
   const _EmptyMealPlan({
     required this.busy,
     required this.latestWeight,
     required this.onGenerate,
+    this.staleWeek = false,
+    required this.onBackToCurrent,
   });
 
   @override
@@ -221,7 +236,7 @@ class _EmptyMealPlan extends StatelessWidget {
           children: [
             Icon(Icons.restaurant_menu, size: 72, color: scheme.outline),
             const SizedBox(height: 16),
-            const Text('还没有本周食谱',
+            Text(staleWeek ? '这一周还没有食谱' : '还没有本周食谱',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
             Text(
@@ -240,6 +255,14 @@ class _EmptyMealPlan extends StatelessWidget {
                   : const Icon(Icons.auto_awesome),
               label: Text(busy ? 'AI 正在制定食谱…' : '生成本周食谱'),
             ),
+            if (staleWeek) ...[
+              const SizedBox(height: 12),
+              TextButton.icon(
+                onPressed: onBackToCurrent,
+                icon: const Icon(Icons.today, size: 16),
+                label: const Text('切换到本周'),
+              ),
+            ],
           ],
         ),
       ),

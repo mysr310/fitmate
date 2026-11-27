@@ -7,13 +7,21 @@ import 'food_text_page.dart';
 /// 添加饮食的入口面板
 /// [fixedDate] 非空时（如从"今日"页进入），记账日期固定为该日，忽略饮食页选中日期
 Future<void> showAddFoodSheet(BuildContext context, {String? fixedDate}) async {
+  // R3 M-06：小屏/横屏上 4 个入口可能超出 9/16 高度限制，
+  // isScrollControlled + 滚动容器 + 最大高度约束防止 RenderFlex 溢出
   await showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (ctx) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+      child: SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(ctx).size.height * 0.75,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
           const Padding(
             padding: EdgeInsets.all(12),
             child: Text('记录这一餐', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
@@ -117,6 +125,8 @@ Future<void> showAddFoodSheet(BuildContext context, {String? fixedDate}) async {
           ),
           const SizedBox(height: 12),
         ],
+          ),
+        ),
       ),
     ),
   );

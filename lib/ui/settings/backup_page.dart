@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -35,6 +36,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   bool _busy = false; // 备份写入中
   bool _restoring = false; // A9：恢复流程互斥
   bool _lanStarting = false; // A7：局域网服务启动互斥
+  // R3 M-03：App 忙碌时到达的局域网上传不再丢弃，排队等空闲后自动恢复
+  String? _pendingLanPath;
 
   @override
   void dispose() {
@@ -51,7 +54,32 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 
   Future<void> _onLanUpload() async {
     final path = _lan.uploadedFile.value;
-    if (path == null || !mounted || _restoring || _busy) return;
+    if (path == null || !mounted) return;
+    // R3 M-03：忙碌时排队而非静默丢弃
+    if (_restoring || _busy) {
+      _pendingLanPath = path;
+      _lan.uploadedFile.value = null;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('正在备份/恢复，电脑上传的文件已排队，完成后自动处理'),
+        duration: Duration(seconds: 4),
+      ));
+      return;
+    }
+    _lan.uploadedFile.value = null;
+    await _handleLanFile(path);
+  }
+
+  /// 忙碌结束后的钩子：消费排队中的局域网上传
+  Future<void> _processPendingLan() async {
+    final path = _pendingLanPath;
+    if (path == null || !mounted || _busy || _restoring) return;
+    _pendingLanPath = null;
+    ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('处理排队中的电脑上传文件…')));
+    await _handleLanFile(path);
+  }
+
+  Future<void> _handleLanFile(String path) async {
     // N9：局域网上传的文件也登记进备份历史（kind=lan），可在页面上分享/恢复
     try {
       final f = File(path);
@@ -124,7 +152,13 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             ),
           ],
           const _Header('局域网直传（同一 Wi-Fi，备用）'),
-          if (_lanPort == null)
+          if (kIsWeb)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('（网页预览不支持局域网直传，请使用手机 App）',
+                  style: TextStyle(fontSize: 12)),
+            )
+          else if (_lanPort == null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: OutlinedButton.icon(
@@ -259,7 +293,10 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('备份失败：${briefError(e)}')));
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+        unawaited(_processPendingLan()); // R3 M-03：空闲后消费排队上传
+      }
     }
   }
 
@@ -316,6 +353,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       await runBackupRestoreFlow(context, ref, path);
     } finally {
       _restoring = false;
+      // R3 M-03：恢复结束后消费排队中的局域网上传
+      if (mounted) unawaited(_processPendingLan());
     }
   }
 

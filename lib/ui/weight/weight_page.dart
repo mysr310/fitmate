@@ -1,9 +1,11 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/utils.dart';
+import '../../core/validators.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
 
@@ -182,25 +184,57 @@ class WeightPage extends ConsumerWidget {
   Future<void> _editTarget(BuildContext context, WidgetRef ref, Profile profile) async {
     final ctrl = TextEditingController(
         text: profile.targetWeightKg == null ? '' : fmtWeight(profile.targetWeightKg!));
+    String? error; // R3 M-07：非法输入保留对话框并显示错误
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('目标体重'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(labelText: '目标体重（kg，留空则取消目标）'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('目标体重'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: ctrl,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                ],
+                decoration: InputDecoration(
+                  labelText: '目标体重（kg，留空则取消目标）',
+                  errorText: error,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+            FilledButton(
+              onPressed: () {
+                // R3 M-07：留空=取消目标；非法值保留对话框提示，不静默清空
+                final text = ctrl.text.trim();
+                if (text.isEmpty) {
+                  Navigator.pop(ctx, true);
+                  return;
+                }
+                final v = parseFinite(text);
+                final err = validateRange(v, 20, 300, '目标体重');
+                if (err != null) {
+                  setD(() => error = err);
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('保存'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('保存')),
-        ],
       ),
     );
-    final v = double.tryParse(ctrl.text.trim());
+    final text = ctrl.text.trim();
+    final v = text.isEmpty ? null : parseFinite(text);
     ctrl.dispose();
-    if (ok == true) {
+    if (ok == true && context.mounted) {
       await ref.read(databaseProvider).saveProfile(ProfilesCompanion(
             targetWeightKg: Value(v),
           ));
@@ -211,25 +245,45 @@ class WeightPage extends ConsumerWidget {
 /// 记录体重对话框（今日页与体重页共用）
 Future<void> showWeightRecordDialog(BuildContext context, WidgetRef ref, double? current) async {
   final ctrl = TextEditingController(text: current == null ? '' : fmtWeight(current));
+  String? error; // R3 M-07：非法输入不再静默关闭
   final ok = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('记录体重'),
-      content: TextField(
-        controller: ctrl,
-        autofocus: true,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration: const InputDecoration(labelText: '体重（kg）'),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setD) => AlertDialog(
+        title: const Text('记录体重'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+          ],
+          decoration: InputDecoration(
+            labelText: '体重（kg，20-300）',
+            errorText: error,
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(
+            onPressed: () {
+              final v = parseFinite(ctrl.text);
+              final err = validateRange(v, 20, 300, '体重');
+              if (err != null) {
+                setD(() => error = err);
+                return;
+              }
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('保存'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('保存')),
-      ],
     ),
   );
-  final v = double.tryParse(ctrl.text);
+  final v = parseFinite(ctrl.text.trim());
   ctrl.dispose();
-  if (ok == true && v != null && v > 20 && v < 300) {
+  if (ok == true && v != null && context.mounted) {
     await ref.read(databaseProvider).upsertWeight(todayString(), v);
     if (context.mounted) {
       ScaffoldMessenger.of(context)
