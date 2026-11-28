@@ -36,8 +36,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   bool _busy = false; // 备份写入中
   bool _restoring = false; // A9：恢复流程互斥
   bool _lanStarting = false; // A7：局域网服务启动互斥
-  // R3 M-03：App 忙碌时到达的局域网上传不再丢弃，排队等空闲后自动恢复
-  String? _pendingLanPath;
 
   @override
   void dispose() {
@@ -55,32 +53,24 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   Future<void> _onLanUpload() async {
     final path = _lan.uploadedFile.value;
     if (path == null || !mounted) return;
-    // R3 M-03：忙碌时排队而非静默丢弃
+    _lan.uploadedFile.value = null;
+    // R4 N-05：忙碌时不再排队自动恢复（恢复成功会 popUntil 关掉本页，队列
+    // 没有机会消费）——改为直接登记进备份历史，用户可在历史中手动恢复
     if (_restoring || _busy) {
-      _pendingLanPath = path;
-      _lan.uploadedFile.value = null;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('正在备份/恢复，电脑上传的文件已排队，完成后自动处理'),
-        duration: Duration(seconds: 4),
-      ));
+      await _registerLanFile(path);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('正在备份/恢复，电脑上传的文件已登记到备份历史，稍后可在历史中恢复'),
+          duration: Duration(seconds: 5),
+        ));
+      }
       return;
     }
-    _lan.uploadedFile.value = null;
     await _handleLanFile(path);
   }
 
-  /// 忙碌结束后的钩子：消费排队中的局域网上传
-  Future<void> _processPendingLan() async {
-    final path = _pendingLanPath;
-    if (path == null || !mounted || _busy || _restoring) return;
-    _pendingLanPath = null;
-    ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('处理排队中的电脑上传文件…')));
-    await _handleLanFile(path);
-  }
-
-  Future<void> _handleLanFile(String path) async {
-    // N9：局域网上传的文件也登记进备份历史（kind=lan），可在页面上分享/恢复
+  /// 登记上传文件进备份历史（不触发恢复流程）
+  Future<void> _registerLanFile(String path) async {
     try {
       final f = File(path);
       await ref.read(backupServiceProvider).db.addBackup(BackupsCompanion.insert(
@@ -90,6 +80,11 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
           ));
     } catch (_) {}
+  }
+
+  Future<void> _handleLanFile(String path) async {
+    // N9：局域网上传的文件也登记进备份历史（kind=lan），可在页面上分享/恢复
+    await _registerLanFile(path);
     await _restoreFromFile(path);
     if (mounted) {
       setState(() {
@@ -293,10 +288,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('备份失败：${briefError(e)}')));
       }
     } finally {
-      if (mounted) {
-        setState(() => _busy = false);
-        unawaited(_processPendingLan()); // R3 M-03：空闲后消费排队上传
-      }
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -353,8 +345,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       await runBackupRestoreFlow(context, ref, path);
     } finally {
       _restoring = false;
-      // R3 M-03：恢复结束后消费排队中的局域网上传
-      if (mounted) unawaited(_processPendingLan());
     }
   }
 

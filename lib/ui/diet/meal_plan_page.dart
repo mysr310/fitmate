@@ -117,6 +117,31 @@ class _MealPlanPageState extends ConsumerState<MealPlanPage> {
           return ListView(
             padding: const EdgeInsets.only(bottom: 32, top: 8),
             children: [
+              // R4 N-11：非空态也提供跨周切换入口（此前只在空态出现）
+              if (isStaleWeek)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                                '当前查看的是 ${fmtDate(parseDate(weekStart))} 那一周的食谱',
+                                style: const TextStyle(fontSize: 13)),
+                          ),
+                          TextButton.icon(
+                            onPressed: () =>
+                                setState(() => _weekStart = currentWeekStart()),
+                            icon: const Icon(Icons.today, size: 16),
+                            label: const Text('切换到本周'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               // 概览卡
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -195,7 +220,9 @@ class _MealPlanPageState extends ConsumerState<MealPlanPage> {
                       : const Icon(Icons.refresh),
                   label: Text(_busy
                       ? 'AI 正在制定食谱…'
-                      : (stale ? '按最新体重重新生成本周食谱' : '重新生成本周食谱')),
+                      : (stale
+                          ? '按最新体重重新生成本周食谱'
+                          : (isStaleWeek ? '生成这一周的食谱' : '重新生成本周食谱'))),
                   style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
                 ),
               ),

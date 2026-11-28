@@ -136,8 +136,16 @@ class _DateTitle extends ConsumerWidget {
           onPressed: () => ref.read(selectedDateProvider.notifier).shift(-1),
         ),
         Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Text(isToday ? '今天' : date, style: const TextStyle(fontWeight: FontWeight.w600)),
+            // R4 N-13：320dp/大字号下日期文本自适应，防 AppBar 溢出
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(isToday ? '今天' : date,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+              ),
+            ),
             Text(weekdayName(weekdayOf(date)), style: const TextStyle(fontSize: 11)),
           ],
         ),

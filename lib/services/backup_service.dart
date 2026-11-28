@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -339,7 +339,7 @@ class BackupService {
   /// epoch 秒的合理上限（2100 年）
   static const int _maxEpochSeconds = 4102444800;
 
-  /// R3 M-05：整型列必须严格为 int（1.5 会在 fromJson<int> 抛 TypeError）
+  /// R3/R4 M-05：整型列必须严格为 int（1.5 会在 fromJson<int> 抛 TypeError）
   static const Map<String, List<String>> _intRowKeys = {
     'profiles': ['id', 'age', 'createdAt'],
     'ai_configs': ['id', 'createdAt'],
@@ -355,7 +355,12 @@ class BackupService {
     'equipment_items': ['id'],
   };
 
-  /// R3 M-05：double 列出现时必须是有限数字
+  /// R3/R4 M-05：可空整型列出现时也必须严格为 int（completedAt: 1.5 会抛 TypeError）
+  static const Map<String, List<String>> _optionalIntRowKeys = {
+    'workout_logs': ['completedAt', 'planId'],
+  };
+
+  /// R3/R4 M-05：double 列出现时必须是有限数字
   static const Map<String, List<String>> _doubleRowKeys = {
     'profiles': ['heightCm', 'weightKg', 'proteinPerKg'],
     'foods': ['kcal100', 'protein100', 'fat100', 'carb100'],
@@ -364,15 +369,39 @@ class BackupService {
     'meal_plans': ['baseWeightKg'],
   };
 
-  /// R3 M-05：可空数值列出现时也必须是有限数字（"oops" 会让 fromJson 崩）
-  static const Map<String, List<String>> _optionalNumRowKeys = {
+  /// R3/R4 M-05：可空 double 列出现时必须严格为 double（grams: 100 会抛 TypeError）
+  static const Map<String, List<String>> _optionalDoubleRowKeys = {
     'profiles': ['targetWeightKg'],
-    'workout_logs': ['completedAt'],
     'food_entries': ['grams'],
     'foods': ['servingGrams'],
     'plan_exercises': ['weightKg'],
     'exercise_logs': ['plannedWeightKg', 'doneWeightKg'],
     'meal_plans': ['targetKcal'],
+  };
+
+  /// R3/R4 M-05：字符串列必须真的是 String（name: 123 会抛 TypeError）
+  static const Map<String, List<String>> _stringRowKeys = {
+    'profiles': ['name', 'sex', 'activityLevel', 'goal', 'equipmentNote'],
+    'ai_configs': ['name', 'baseUrl', 'apiKey', 'extraHeaders'],
+    'settings': ['key', 'value'],
+    'workout_plans': ['name', 'source', 'note'],
+    'plan_days': ['title', 'note'],
+    'plan_exercises': ['name', 'reps', 'note'],
+    'workout_logs': ['date', 'dayTitle', 'feeling', 'note'],
+    'exercise_logs': ['name', 'plannedReps', 'doneReps', 'note'],
+    'foods': ['name', 'servingDesc'],
+    'food_entries': ['date', 'name', 'source', 'photoPath'],
+    'weight_logs': ['date', 'note'],
+    'meal_plans': ['weekStart', 'contentJson', 'source'],
+    'equipment_items': ['name', 'category', 'emoji', 'image', 'usage', 'mistakes', 'aliases'],
+  };
+
+  /// R3/R4 M-05：布尔列必须真的是 bool（isActive: "yes" 会抛 TypeError）
+  static const Map<String, List<String>> _boolRowKeys = {
+    'profiles': ['onboardingDone'],
+    'workout_plans': ['isActive'],
+    'plan_days': ['isRest'],
+    'exercise_logs': ['done'],
   };
 
   void _validateTables(Map<String, dynamic> tables, int version) {
@@ -414,7 +443,30 @@ class BackupService {
                 '备份数据损坏：表 "$name" 第 ${i + 1} 行时间戳 "$k" 超出合理范围');
           }
         }
-        // R3 M-05：整型列严格 int、double 列有限数、可空数值列出现时必须合法
+        // R3/R4 M-05：字符串列必须是 String、布尔列必须是 bool
+        for (final k in (_stringRowKeys[name] ?? const <String>[])) {
+          final val = row[k];
+          if (row.containsKey(k) && val is! String) {
+            throw Exception(
+                '备份数据损坏：表 "$name" 第 ${i + 1} 行字段 "$k" 必须是文本');
+          }
+        }
+        for (final k in (_boolRowKeys[name] ?? const <String>[])) {
+          final val = row[k];
+          if (row.containsKey(k) && val is! bool) {
+            throw Exception(
+                '备份数据损坏：表 "$name" 第 ${i + 1} 行字段 "$k" 必须是 true/false');
+          }
+        }
+        // R4：可空整型/可空 double 出现时必须严格匹配类型
+        for (final k in (_optionalIntRowKeys[name] ?? const <String>[])) {
+          final val = row[k];
+          if (row.containsKey(k) && val != null && val is! int) {
+            throw Exception(
+                '备份数据损坏：表 "$name" 第 ${i + 1} 行字段 "$k" 必须是整数');
+          }
+        }
+        // R3/R4 M-05：整型列严格 int、double 列有限数
         for (final k in (_intRowKeys[name] ?? const <String>[])) {
           final val = row[k];
           if (row.containsKey(k) && val is! int) {
@@ -429,7 +481,7 @@ class BackupService {
                 '备份数据损坏：表 "$name" 第 ${i + 1} 行字段 "$k" 不是有效数字');
           }
         }
-        for (final k in (_optionalNumRowKeys[name] ?? const <String>[])) {
+        for (final k in (_optionalDoubleRowKeys[name] ?? const <String>[])) {
           final val = row[k];
           if (row.containsKey(k) && val != null) {
             if (val is! num || val.isNaN || val.isInfinite) {
@@ -451,6 +503,9 @@ class BackupService {
               throw Exception(
                   '备份数据损坏：表 "meal_plans" 第 ${i + 1} 行的食谱内容不是合法 JSON');
             }
+          } else if (cj != null && cj is! String) {
+            throw Exception(
+                '备份数据损坏：表 "meal_plans" 第 ${i + 1} 行字段 "contentJson" 必须是文本');
           }
         }
       }
@@ -597,73 +652,98 @@ class BackupService {
         counts['settings'] = settings.length;
 
         // 食物库（按名称替换/新增；备份内同名行去重，R3-低12）
+        // R4 N-03：每100g 营养值业务钳制，防止 Infinity 进库
         final foods = _listOf(tables['foods']);
         final seenFoodNames = <String>{};
         for (final j in foods) {
-          final f = Food.fromJson(Map<String, dynamic>.from(j));
+          final f0row = Map<String, dynamic>.from(j);
+          final f = Food.fromJson(f0row);
           if (!seenFoodNames.add(f.name)) continue;
-          final existing = await db.findFoodByName(f.name);
+          double clampNutrient(double v) =>
+              v.isFinite ? v.clamp(0.0, 10000.0) : 0.0;
+          final fClamped = f.copyWith(
+            kcal100: clampNutrient(f.kcal100),
+            protein100: clampNutrient(f.protein100),
+            fat100: clampNutrient(f.fat100),
+            carb100: clampNutrient(f.carb100),
+            servingGrams: f.servingGrams == null
+                ? const Value<double?>.absent()
+                : Value<double?>(f.servingGrams!.isFinite
+                    ? f.servingGrams!.clamp(0.0, 5000.0)
+                    : null),
+          );
+          final existing = await db.findFoodByName(fClamped.name);
           if (overwrite) {
             if (existing == null) {
               await db.into(db.foods).insert(FoodsCompanion.insert(
-                    name: f.name,
-                    kcal100: f.kcal100,
-                    protein100: Value(f.protein100),
-                    fat100: Value(f.fat100),
-                    carb100: Value(f.carb100),
-                    servingGrams: Value(f.servingGrams),
-                    servingDesc: Value(f.servingDesc),
-                    useCount: Value(f.useCount),
-                    lastUsedAt: Value(f.lastUsedAt),
+                    name: fClamped.name,
+                    kcal100: fClamped.kcal100,
+                    protein100: Value(fClamped.protein100),
+                    fat100: Value(fClamped.fat100),
+                    carb100: Value(fClamped.carb100),
+                    servingGrams: Value(fClamped.servingGrams),
+                    servingDesc: Value(fClamped.servingDesc),
+                    useCount: Value(fClamped.useCount),
+                    lastUsedAt: Value(fClamped.lastUsedAt),
                   ));
             } else {
               // 用本地行 id 更新，避免备份 id 与本地行冲突形成同名多行
               await (db.update(db.foods)..where((x) => x.id.equals(existing.id))).write(
                 FoodsCompanion(
-                  name: Value(f.name),
-                  kcal100: Value(f.kcal100),
-                  protein100: Value(f.protein100),
-                  fat100: Value(f.fat100),
-                  carb100: Value(f.carb100),
-                  servingGrams: Value(f.servingGrams),
-                  servingDesc: Value(f.servingDesc),
-                  useCount: Value(f.useCount),
-                  lastUsedAt: Value(f.lastUsedAt),
+                  name: Value(fClamped.name),
+                  kcal100: Value(fClamped.kcal100),
+                  protein100: Value(fClamped.protein100),
+                  fat100: Value(fClamped.fat100),
+                  carb100: Value(fClamped.carb100),
+                  servingGrams: Value(fClamped.servingGrams),
+                  servingDesc: Value(fClamped.servingDesc),
+                  useCount: Value(fClamped.useCount),
+                  lastUsedAt: Value(fClamped.lastUsedAt),
                 ),
               );
             }
           } else if (existing == null) {
             // 合并：不能沿用备份里的主键，否则会覆盖本地同 id 的另一条食物
             await db.into(db.foods).insert(FoodsCompanion.insert(
-                  name: f.name,
-                  kcal100: f.kcal100,
-                  protein100: Value(f.protein100),
-                  fat100: Value(f.fat100),
-                  carb100: Value(f.carb100),
-                  servingGrams: Value(f.servingGrams),
-                  servingDesc: Value(f.servingDesc),
-                  useCount: Value(f.useCount),
-                  lastUsedAt: Value(f.lastUsedAt),
+                  name: fClamped.name,
+                  kcal100: fClamped.kcal100,
+                  protein100: Value(fClamped.protein100),
+                  fat100: Value(fClamped.fat100),
+                  carb100: Value(fClamped.carb100),
+                  servingGrams: Value(fClamped.servingGrams),
+                  servingDesc: Value(fClamped.servingDesc),
+                  useCount: Value(fClamped.useCount),
+                  lastUsedAt: Value(fClamped.lastUsedAt),
                 ));
           }
         }
         counts['foods'] = foods.length;
 
         // 体重（覆盖=按日期替换；合并=已存在跳过，保留本机较新数据，H-02）
+        // R4 N-03：体重业务范围钳制 20-300，异常值（1e308）不再污染图表与预算
         final dateRe = RegExp(r'^\d{4}-\d{2}-\d{2}$');
         final weights = _listOf(tables['weight_logs']);
         var weightCount = 0;
         for (final j in weights) {
-          final w = WeightLog.fromJson(Map<String, dynamic>.from(j));
+          final w0row = Map<String, dynamic>.from(j);
+          // R4 N-03：体重业务钳制到 20-300（与录入校验一致），异常值带病入库会让
+          // 趋势图展示异常、预算页计算溢出
+          final wk = w0row['weightKg'];
+          if (wk is num && wk.isFinite) {
+            w0row['weightKg'] = wk.toDouble().clamp(20.0, 300.0);
+          }
+          final w = WeightLog.fromJson(w0row);
           if (!dateRe.hasMatch(w.date)) continue;
+          final weightKgSafe = w.weightKg.clamp(20.0, 300.0);
           if (overwrite) {
-            await db.into(db.weightLogs).insert(w, mode: InsertMode.insertOrReplace);
+            await db.into(db.weightLogs).insert(w.copyWith(weightKg: weightKgSafe),
+                mode: InsertMode.insertOrReplace);
           } else {
             final existing = await db.getWeightOn(w.date);
             if (existing != null) continue; // 合并模式：本机已有该日体重 → 保留本机
             await db.into(db.weightLogs).insert(WeightLogsCompanion.insert(
                   date: w.date,
-                  weightKg: w.weightKg,
+                  weightKg: weightKgSafe,
                   note: Value(w.note),
                 ));
           }
@@ -720,20 +800,30 @@ class BackupService {
         counts['workout_plans'] = plans.length;
 
         // 饮食记录（append；日期格式非法的行跳过，R4-N10）
+        // R4 N-03：热量/宏量/克数业务钳制 —— 异常大值会让摄入汇总溢出 Infinity，
+        // 随后 fmtKcal 在 Today/饮食页抛异常红屏
         final entries = _listOf(tables['food_entries']);
         var entryCount = 0;
         for (final j in entries) {
-          final e = FoodEntry.fromJson(Map<String, dynamic>.from(j));
+          final e0row = Map<String, dynamic>.from(j);
+          final e = FoodEntry.fromJson(e0row);
           if (!dateRe.hasMatch(e.date)) continue;
+          double clamp01(double v, double max) => v.isFinite ? v.clamp(0.0, max) : 0.0;
+          final kcalSafe = clamp01(e.kcal, 10000);
+          final proteinSafe = clamp01(e.proteinG, 1000);
+          final fatSafe = clamp01(e.fatG, 1000);
+          final carbSafe = clamp01(e.carbG, 1000);
+          final gramsSafe =
+              e.grams == null ? null : clamp01(e.grams!, 5000);
           final newId = await db.into(db.foodEntries).insert(FoodEntriesCompanion.insert(
                 date: e.date,
                 mealType: e.mealType.clamp(0, 3),
                 name: e.name,
-                grams: Value(e.grams),
-                kcal: e.kcal,
-                proteinG: Value(e.proteinG),
-                fatG: Value(e.fatG),
-                carbG: Value(e.carbG),
+                grams: Value(gramsSafe),
+                kcal: kcalSafe,
+                proteinG: Value(proteinSafe),
+                fatG: Value(fatSafe),
+                carbG: Value(carbSafe),
                 source: e.source,
                 photoPath: Value(e.photoPath),
                 createdAt: e.createdAt,
@@ -798,12 +888,20 @@ class BackupService {
             final existing = await db.getMealPlan(m.weekStart);
             if (existing != null) continue;
           }
+          // R4 N-03：参考热量与基准体重业务钳制
+          final Value<double?> targetKcalSafe =
+              (m.targetKcal == null || !m.targetKcal!.isFinite)
+                  ? const Value.absent()
+                  : Value(m.targetKcal!.clamp(800.0, 10000.0));
+          final baseWeightSafe = m.baseWeightKg.isFinite
+              ? m.baseWeightKg.clamp(20.0, 300.0)
+              : 65.0;
           await db.upsertMealPlan(MealPlansCompanion.insert(
             weekStart: m.weekStart,
             createdAt: m.createdAt,
-            baseWeightKg: m.baseWeightKg,
+            baseWeightKg: baseWeightSafe,
             contentJson: m.contentJson,
-            targetKcal: Value(m.targetKcal),
+            targetKcal: targetKcalSafe,
             source: Value(m.source),
           ));
           mealCount++;

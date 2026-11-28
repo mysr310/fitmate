@@ -1,5 +1,5 @@
 import 'package:drift/drift.dart' show Value;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -31,11 +31,19 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   void initState() {
     super.initState();
     // Web 冒烟测试后门：?autofill=1 直接用默认档案建档
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (kIsWeb && Uri.base.queryParameters.containsKey('autofill')) {
+  WidgetsBinding.instance.addPostFrameCallback((_) async {
+    // R4 N-02：autofill 后门收紧 —— 仅调试构建、参数值必须是 '1'、
+    // 且数据库为空（绝不覆盖已有档案）
+    if (kIsWeb &&
+        kDebugMode &&
+        Uri.base.queryParameters['autofill'] == '1') {
+      final db = ref.read(databaseProvider);
+      final existing = await db.getProfile();
+      if (existing == null && mounted) {
         await _finish();
         return;
       }
+    }
       // R3-中9：从"重新进行初始设置"进入时，用现有档案回填表单，
       // 不让默认值悄悄覆盖用户的真实数据
       final profile = ref.read(profileProvider).value;
@@ -305,9 +313,18 @@ class _NumFieldState extends State<_NumField> {
   }
 
   void _changed(String s) {
-    final v = double.tryParse(s);
+    // R4 N-12：拒绝 NaN/Infinity；clamp 后回写文本，输入框与内部值保持一致
+    final v = parseFinite(s);
     if (v == null) return;
-    final clamped = v.clamp(widget.min.toDouble(), widget.max.toDouble()).toDouble();
+    final clamped =
+        v.clamp(widget.min.toDouble(), widget.max.toDouble()).toDouble();
+    final normalized = widget.decimal
+        ? clamped.toString()
+        : clamped.round().toString();
+    if (s != normalized) {
+      _ctrl.text = normalized;
+      _ctrl.selection = TextSelection.collapsed(offset: _ctrl.text.length);
+    }
     widget.onChanged(clamped);
   }
 

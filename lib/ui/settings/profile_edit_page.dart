@@ -66,7 +66,10 @@ class _ProfileEditPageState extends ConsumerState<ProfileEditPage> {
     if (ageErr != null) errors.add(ageErr);
     final heightErr = validateRange(height, 120, 230, '身高');
     if (heightErr != null) errors.add(heightErr);
-    if (target != null) {
+    // R4 N-04：非空但解析失败必须报错，不再静默清空目标
+    if (targetRaw.isNotEmpty && target == null) {
+      errors.add('目标体重 格式不正确');
+    } else if (target != null) {
       final targetErr = validateRange(target, 20, 300, '目标体重');
       if (targetErr != null) errors.add(targetErr);
     }
@@ -138,6 +141,8 @@ class _ProfileEditPageState extends ConsumerState<ProfileEditPage> {
                       child: TextField(
                         controller: _ageCtrl,
                         keyboardType: TextInputType.number,
+                        // R4 N-10：输入即时刷新预算预览
+                        onChanged: (_) => setState(() {}),
                         decoration: const InputDecoration(labelText: '年龄（岁）'),
                       ),
                     ),
@@ -146,6 +151,7 @@ class _ProfileEditPageState extends ConsumerState<ProfileEditPage> {
                       child: TextField(
                         controller: _heightCtrl,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        onChanged: (_) => setState(() {}),
                         decoration: const InputDecoration(labelText: '身高（cm）'),
                       ),
                     ),
@@ -155,6 +161,7 @@ class _ProfileEditPageState extends ConsumerState<ProfileEditPage> {
                 TextField(
                   controller: _targetCtrl,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(labelText: '目标体重（kg，可留空）'),
                 ),
                 const SizedBox(height: 16),
@@ -183,6 +190,7 @@ class _ProfileEditPageState extends ConsumerState<ProfileEditPage> {
                 TextField(
                   controller: _proteinCtrl,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     labelText: '每公斤体重蛋白质目标（g/kg）',
                     helperText: '增肌建议 1.6-2.2，减脂 1.5-2.0',

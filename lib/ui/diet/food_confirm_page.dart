@@ -52,12 +52,18 @@ class _EditableItem {
   bool get isValid => name.text.trim().isNotEmpty;
 
   /// R3 M-02：数值必须有限且在合理区间（拒绝负数/NaN/Infinity/超大值）
+  /// R4 N-07：宏量留空按 0 处理（用户不必显式写 0）
   bool get valuesValid {
     final g = parseFinite(grams.text);
-    if (grams.text.trim().isNotEmpty && (g == null || g < 0 || g > 5000)) return false;
+    // R4 N-08：克数下限 1g —— 更小的克数在"每100g"换算时可能溢出
+    if (grams.text.trim().isNotEmpty &&
+        (g == null || g < 1 || g > 5000)) {
+      return false;
+    }
     final k = parseFinite(kcal.text);
     if (k == null || k < 0 || k > 10000) return false;
     for (final c in [protein, fat, carb]) {
+      if (c.text.trim().isEmpty) continue; // 留空 = 0
       final v = parseFinite(c.text);
       if (v == null || v < 0 || v > 1000) return false;
     }
@@ -69,7 +75,7 @@ class _EditableItem {
     if (!isValid) return '有食物缺少名称';
     if (grams.text.trim().isNotEmpty) {
       final g = parseFinite(grams.text);
-      if (g == null || g < 0 || g > 5000) return '克数需在 0-5000 之间';
+      if (g == null || g < 1 || g > 5000) return '克数需在 1-5000 之间';
     }
     final k = parseFinite(kcal.text);
     if (k == null || k < 0 || k > 10000) return '热量需在 0-10000 千卡之间';
@@ -81,7 +87,7 @@ class _EditableItem {
     if (grams.text.trim().isEmpty) return null;
     final g = parseFinite(grams.text);
     // 非法/负数克数不落库（valuesValid 已拦截，这里兜底）
-    if (g == null || g < 0 || g > 5000) return null;
+    if (g == null || g < 1 || g > 5000) return null;
     return g;
   }
 }
@@ -340,15 +346,19 @@ class _FoodConfirmPageState extends ConsumerState<FoodConfirmPage> {
   Future<void> _upsertLibrary(AppDatabase db, String name, double? grams,
       double kcal, double protein, double fat, double carb, int now) async {
     final existing = await db.findFoodByName(name);
-    final hasGrams = grams != null && grams > 0;
+    // R4 N-08：克数下限 1g；换算结果必须有限，否则放弃写入食物库
+    final hasGrams = grams != null && grams >= 1 && grams.isFinite;
+    final safeRatio = hasGrams
+        ? (double v) => (v / grams * 100).clamp(0.0, 10000.0)
+        : (double v) => 0.0;
     if (existing == null) {
       if (!hasGrams) return;
       await db.addFood(FoodsCompanion.insert(
         name: name,
-        kcal100: kcal / grams * 100,
-        protein100: Value(protein / grams * 100),
-        fat100: Value(fat / grams * 100),
-        carb100: Value(carb / grams * 100),
+        kcal100: safeRatio(kcal),
+        protein100: Value(safeRatio(protein)),
+        fat100: Value(safeRatio(fat)),
+        carb100: Value(safeRatio(carb)),
         servingGrams: Value(grams),
         servingDesc: Value('一份约${fmtKcal(grams)}g'),
         useCount: const Value(1),
@@ -358,10 +368,10 @@ class _FoodConfirmPageState extends ConsumerState<FoodConfirmPage> {
     }
     if (hasGrams) {
       await db.upsertFood(existing.copyWith(
-        kcal100: kcal / grams * 100,
-        protein100: protein / grams * 100,
-        fat100: fat / grams * 100,
-        carb100: carb / grams * 100,
+        kcal100: safeRatio(kcal),
+        protein100: safeRatio(protein),
+        fat100: safeRatio(fat),
+        carb100: safeRatio(carb),
         servingGrams: Value(grams),
         servingDesc: '一份约${fmtKcal(grams)}g',
         useCount: existing.useCount + 1,

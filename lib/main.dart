@@ -12,9 +12,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (kIsWeb) {
     await loadWebCjkFont();
-    // R3 M-08：冒烟测试后门收紧 —— 仅调试构建生效，且只在「数据库为空」时
-    // 建演示档案；绝不覆盖真实用户数据
-    if (kDebugMode && Uri.base.queryParameters.containsKey('autofill')) {
+    // R3 M-08：冒烟测试后门收紧 —— 仅调试构建生效、参数值必须为 '1'，
+    // 且只在「数据库为空」时建演示档案；绝不覆盖真实用户数据
+    if (kDebugMode && Uri.base.queryParameters['autofill'] == '1') {
       try {
         await _bootstrapDemoProfile();
       } catch (e) {

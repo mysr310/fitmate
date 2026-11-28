@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -78,6 +78,7 @@ void main() {
       // 推断成 1.0（double），严格整数校验就会误报
       Object? weightId,
       dynamic workoutCompletedAt,
+      dynamic workoutPlanId,
       String? mealContentJson,
     }) {
       return {
@@ -137,12 +138,21 @@ void main() {
       );
     });
 
-    test('可空数值字段传字符串会被拒绝', () async {
+    test('可空整型字段传字符串会被拒绝（completedAt: "oops"）', () async {
       final svc = BackupService(db, baseDir: tmp);
       await expectLater(
         svc.parseBackup(zipOf(v2Payload(workoutCompletedAt: 'oops'))),
         throwsA(isA<Exception>()
-            .having((e) => e.toString(), 'msg', contains('不是有效数字'))),
+            .having((e) => e.toString(), 'msg', contains('必须是整数'))),
+      );
+    });
+
+    test('R4：可空整型字段传小数也会被拒绝（completedAt: 1.5）', () async {
+      final svc = BackupService(db, baseDir: tmp);
+      await expectLater(
+        svc.parseBackup(zipOf(v2Payload(workoutCompletedAt: 1.5))),
+        throwsA(isA<Exception>()
+            .having((e) => e.toString(), 'msg', contains('必须是整数'))),
       );
     });
 

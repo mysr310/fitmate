@@ -235,9 +235,17 @@ class WeightPage extends ConsumerWidget {
     final v = text.isEmpty ? null : parseFinite(text);
     ctrl.dispose();
     if (ok == true && context.mounted) {
-      await ref.read(databaseProvider).saveProfile(ProfilesCompanion(
-            targetWeightKg: Value(v),
-          ));
+      try {
+        await ref.read(databaseProvider).saveProfile(ProfilesCompanion(
+              targetWeightKg: Value(v),
+            ));
+      } catch (e) {
+        // R4 N-09：写库失败给用户明确提示
+        if (context.mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('保存失败：$e')));
+        }
+      }
     }
   }
 }
@@ -284,10 +292,18 @@ Future<void> showWeightRecordDialog(BuildContext context, WidgetRef ref, double?
   final v = parseFinite(ctrl.text.trim());
   ctrl.dispose();
   if (ok == true && v != null && context.mounted) {
-    await ref.read(databaseProvider).upsertWeight(todayString(), v);
-    if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('已记录：${fmtWeight(v)}kg')));
+    try {
+      await ref.read(databaseProvider).upsertWeight(todayString(), v);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('已记录：${fmtWeight(v)}kg')));
+      }
+    } catch (e) {
+      // R4 N-09：写库失败给用户明确提示
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('保存失败：$e')));
+      }
     }
   }
 }

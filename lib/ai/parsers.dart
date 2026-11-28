@@ -56,9 +56,14 @@ int _firstOf(String s, List<String> chars) {
 
 // ---------- 通用取值 ----------
 
+/// 解析有限 double：NaN/Infinity/非法 → null（R4 N-06：AI 返回值防线）
 double? asDouble(dynamic v) {
   if (v == null) return null;
-  if (v is num) return v.toDouble();
+  if (v is num) {
+    // R4 N-06：AI 可能返回 1e999（jsonDecode 得到 Infinity），统一拒绝
+    if (v.isNaN || v.isInfinite) return null;
+    return v.toDouble();
+  }
   if (v is String) {
     // 兼容 "1,200" 这类千分位写法，否则只会取到 "1"
     final cleaned = v.replaceAllMapped(
