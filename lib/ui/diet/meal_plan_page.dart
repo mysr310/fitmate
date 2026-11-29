@@ -220,15 +220,21 @@ class _MealPlanPageState extends ConsumerState<MealPlanPage> {
                       : const Icon(Icons.refresh),
                   label: Text(_busy
                       ? 'AI 正在制定食谱…'
-                      : (stale
-                          ? '按最新体重重新生成本周食谱'
-                          : (isStaleWeek ? '生成这一周的食谱' : '重新生成本周食谱'))),
+                      : (isStaleWeek
+                          ? (stale
+                              ? '按最新体重重新生成这一周的食谱'
+                              : '重新生成这一周的食谱')
+                          : (stale
+                              ? '按最新体重重新生成本周食谱'
+                              : '重新生成本周食谱'))),
                   style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
                 ),
               ),
-              // 7 天安排
+              // 7 天安排（R5-N-06：查看旧周时不用"今天"标记误导）
               for (final day in content.days)
-                _DayCard(day: day, isToday: day.weekday == todayWeekday),
+                _DayCard(
+                    day: day,
+                    isToday: !isStaleWeek && day.weekday == todayWeekday),
             ],
           );
         },
@@ -280,7 +286,9 @@ class _EmptyMealPlan extends StatelessWidget {
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                   : const Icon(Icons.auto_awesome),
-              label: Text(busy ? 'AI 正在制定食谱…' : '生成本周食谱'),
+              label: Text(busy
+                  ? 'AI 正在制定食谱…'
+                  : (staleWeek ? '生成这一周的食谱' : '生成本周食谱')),
             ),
             if (staleWeek) ...[
               const SizedBox(height: 12),

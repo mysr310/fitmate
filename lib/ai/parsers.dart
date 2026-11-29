@@ -62,6 +62,8 @@ double? asDouble(dynamic v) {
   if (v is num) {
     // R4 N-06：AI 可能返回 1e999（jsonDecode 得到 Infinity），统一拒绝
     if (v.isNaN || v.isInfinite) return null;
+    // R5-N-04：有限超大值聚合后仍可能溢出，业务上限 1e6（kcal/克数远小于此）
+    if (v.abs() > 1000000) return null;
     return v.toDouble();
   }
   if (v is String) {

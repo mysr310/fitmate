@@ -14,6 +14,8 @@ Future<void> showAddFoodSheet(BuildContext context, {String? fixedDate}) async {
     showDragHandle: true,
     isScrollControlled: true,
     constraints: BoxConstraints(
+      // R5-N-07：保留 Material 3 默认 maxWidth，避免宽屏上底部面板全屏宽
+      maxWidth: 640,
       maxHeight: MediaQuery.of(context).size.height * 0.75,
     ),
     builder: (ctx) => SafeArea(

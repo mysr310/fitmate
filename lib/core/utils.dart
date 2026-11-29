@@ -109,6 +109,8 @@ List<String> lastNDays(int n, {DateTime? end}) {
 }
 
 String fmtKcal(num v) {
+  // R5-N-04：非有限值（Infinity/NaN）返回占位符 —— 聚合溢出不再抛异常红屏
+  if (v.isNaN || v.isInfinite) return '—';
   if (v >= 1000) return v.toStringAsFixed(v.truncate() == v ? 0 : 1);
   return v.toStringAsFixed(v % 1 == 0 ? 0 : 1);
 }

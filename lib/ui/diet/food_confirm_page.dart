@@ -311,9 +311,12 @@ class _FoodConfirmPageState extends ConsumerState<FoodConfirmPage> {
               createdAt: now,
             ));
 
-            // 常吃食物库更新
+            // 常吃食物库更新（R5-N-05：宏量全 0/全空时保留库中旧值）
+            final macrosProvided =
+                item.protein > 0 || item.fat > 0 || item.carb > 0;
             await _upsertLibrary(db, item.name, item.grams, item.kcal,
-                item.protein, item.fat, item.carb, now);
+                item.protein, item.fat, item.carb, now,
+                macrosProvided: macrosProvided);
           }
         });
       } catch (_) {
@@ -343,8 +346,11 @@ class _FoodConfirmPageState extends ConsumerState<FoodConfirmPage> {
   /// - 有克数：换算每 100g 营养，更新/新建（新建 useCount 从 1 起）；
   /// - 无克数：只累计使用次数，不改写任何营养字段；库里没有该食物时
   ///   干脆不入库——把"整份热量"塞进"每100g"字段会污染后续估算与备份。
+  /// [macrosProvided] R5-N-05：三个宏量任一非空才覆盖已有食物的宏量字段，
+  /// 否则保留旧值（留空按 0 保存饮食记录，但不能把食物库营养洗成 0）。
   Future<void> _upsertLibrary(AppDatabase db, String name, double? grams,
-      double kcal, double protein, double fat, double carb, int now) async {
+      double kcal, double protein, double fat, double carb, int now,
+      {bool macrosProvided = true}) async {
     final existing = await db.findFoodByName(name);
     // R4 N-08：克数下限 1g；换算结果必须有限，否则放弃写入食物库
     final hasGrams = grams != null && grams >= 1 && grams.isFinite;
@@ -369,9 +375,10 @@ class _FoodConfirmPageState extends ConsumerState<FoodConfirmPage> {
     if (hasGrams) {
       await db.upsertFood(existing.copyWith(
         kcal100: safeRatio(kcal),
-        protein100: safeRatio(protein),
-        fat100: safeRatio(fat),
-        carb100: safeRatio(carb),
+        // R5-N-05：宏量全空时保留食物库旧值（copyWith 对可空列收纯值）
+        protein100: macrosProvided ? safeRatio(protein) : existing.protein100,
+        fat100: macrosProvided ? safeRatio(fat) : existing.fat100,
+        carb100: macrosProvided ? safeRatio(carb) : existing.carb100,
         servingGrams: Value(grams),
         servingDesc: '一份约${fmtKcal(grams)}g',
         useCount: existing.useCount + 1,

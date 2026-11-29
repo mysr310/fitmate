@@ -18,6 +18,10 @@ class OnboardingPage extends ConsumerStatefulWidget {
 
 class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   final _nameCtrl = TextEditingController(text: '健身者');
+  // R5-N-01：三个数值框的控制器提到父级，提交时统一从文本重解析与钳制
+  final _ageCtrl = TextEditingController(text: '25');
+  final _heightCtrl = TextEditingController(text: '170');
+  final _weightCtrl = TextEditingController(text: '65');
   String _sex = 'male';
   int _age = 25;
   double _height = 170;
@@ -70,6 +74,9 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   @override
   void dispose() {
     _nameCtrl.dispose();
+    _ageCtrl.dispose();
+    _heightCtrl.dispose();
+    _weightCtrl.dispose();
     _targetCtrl.dispose();
     super.dispose();
   }
@@ -81,6 +88,22 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
     _finishing = true;
     try {
       final db = ref.read(databaseProvider);
+      // R5-N-01：提交时从文本统一重解析与钳制，显示值与保存值强制一致。
+      // 用户输入的中间态（空串、低于 min 的前缀）钳回合法范围并回写文本。
+      final age = (parseFiniteInt(_ageCtrl.text) ?? _age).clamp(10, 100);
+      final height =
+          (parseFinite(_heightCtrl.text) ?? _height).clamp(120.0, 230.0).toDouble();
+      final weight =
+          (parseFinite(_weightCtrl.text) ?? _weight).clamp(30.0, 200.0).toDouble();
+      // 回写规范化文本，显示 == 保存
+      _ageCtrl.text = '$age';
+      _heightCtrl.text = fmtWeight(height);
+      _weightCtrl.text = fmtWeight(weight);
+      setState(() {
+        _age = age;
+        _height = height;
+        _weight = weight;
+      });
       // R3 L-09：目标体重校验 —— 非法值提示而非静默写入/清空
       final targetRaw = _targetCtrl.text.trim();
       final target = targetRaw.isEmpty ? null : parseFinite(targetRaw);
@@ -97,9 +120,9 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
       await db.saveProfile(ProfilesCompanion.insert(
         name: Value(_nameCtrl.text.trim().isEmpty ? '健身者' : _nameCtrl.text.trim()),
         sex: _sex,
-        age: _age,
-        heightCm: _height,
-        weightKg: _weight,
+        age: age,
+        heightCm: height,
+        weightKg: weight,
         activityLevel: _activity.name,
         goal: _goal.name,
         targetWeightKg: Value(target),
@@ -109,7 +132,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
       // R3-中9：今天已有体重记录时不再用表单值覆盖（保护真实称重数据）
       final existing = await db.getWeightOn(todayString());
       if (existing == null) {
-        await db.upsertWeight(todayString(), _weight, note: '初始体重');
+        await db.upsertWeight(todayString(), weight, note: '初始体重');
       }
       if (mounted && Navigator.of(context).canPop()) {
         Navigator.pop(context); // 重新初始化场景：保存后返回
@@ -176,6 +199,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                 _NumField(
                   label: '年龄（岁）',
                   initial: _age,
+                  controller: _ageCtrl,
                   min: 10,
                   max: 100,
                   onChanged: (v) => _age = v.round(),
@@ -184,6 +208,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                 _NumField(
                   label: '身高（cm）',
                   initial: _height,
+                  controller: _heightCtrl,
                   min: 120,
                   max: 230,
                   onChanged: (v) => _height = v.toDouble(),
@@ -192,6 +217,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                 _NumField(
                   label: '当前体重（kg）',
                   initial: _weight,
+                  controller: _weightCtrl,
                   min: 30,
                   max: 200,
                   decimal: true,
@@ -278,6 +304,8 @@ class _NumField extends StatefulWidget {
   final num max;
   final bool decimal;
   final void Function(num) onChanged;
+  /// R5-N-01：外部控制器（可选）—— 父级在提交时统一重解析与钳制
+  final TextEditingController? controller;
 
   const _NumField({
     required this.label,
@@ -286,6 +314,7 @@ class _NumField extends StatefulWidget {
     required this.max,
     required this.onChanged,
     this.decimal = false,
+    this.controller,
   });
 
   @override
@@ -293,7 +322,7 @@ class _NumField extends StatefulWidget {
 }
 
 class _NumFieldState extends State<_NumField> {
-  late final TextEditingController _ctrl =
+  late final TextEditingController _ctrl = widget.controller ??
       TextEditingController(text: widget.initial.toString());
 
   @override
@@ -313,19 +342,12 @@ class _NumFieldState extends State<_NumField> {
   }
 
   void _changed(String s) {
-    // R4 N-12：拒绝 NaN/Infinity；clamp 后回写文本，输入框与内部值保持一致
+    // R5-N-01：逐字输入期间只拒绝非有限值，不做 clamp/回写 ——
+    // 允许「3」「17」这类低于 min 的中间态，否则正常输入会被破坏；
+    // 提交时的完整校验与钳制在 _finish 里做
     final v = parseFinite(s);
     if (v == null) return;
-    final clamped =
-        v.clamp(widget.min.toDouble(), widget.max.toDouble()).toDouble();
-    final normalized = widget.decimal
-        ? clamped.toString()
-        : clamped.round().toString();
-    if (s != normalized) {
-      _ctrl.text = normalized;
-      _ctrl.selection = TextSelection.collapsed(offset: _ctrl.text.length);
-    }
-    widget.onChanged(clamped);
+    widget.onChanged(v);
   }
 
   @override

@@ -295,7 +295,7 @@ class BackupService {
     ],
     'ai_configs': ['id', 'name', 'baseUrl', 'apiKey', 'createdAt'],
     'settings': ['key', 'value'],
-    'workout_plans': ['id', 'name', 'source', 'isActive', 'createdAt'],
+    'workout_plans': ['id', 'name', 'source', 'note', 'isActive', 'createdAt'],
     'plan_days': ['id', 'planId', 'weekday', 'isRest', 'title', 'note'],
     'plan_exercises': [
       'id', 'dayId', 'name', 'sets', 'reps', 'restSeconds', 'note', 'orderIdx',
@@ -788,7 +788,10 @@ class BackupService {
                       sets: Value(ex.sets.clamp(1, 50)),
                       reps: Value(ex.reps),
                       weightKg:
-                          Value(ex.weightKg != null && ex.weightKg! > 0 ? ex.weightKg : null),
+                          // R5-N-08：负重钳制 0-1000kg，防总负重溢出
+                      Value(ex.weightKg != null && ex.weightKg! > 0
+                          ? ex.weightKg!.clamp(0.0, 1000.0)
+                          : null),
                       restSeconds: Value(ex.restSeconds.clamp(0, 600)),
                       note: Value(ex.note),
                       orderIdx: Value(ex.orderIdx),
@@ -864,10 +867,14 @@ class BackupService {
                     name: el.name,
                     plannedSets: Value(el.plannedSets),
                     plannedReps: Value(el.plannedReps),
-                    plannedWeightKg: Value(el.plannedWeightKg),
+                    plannedWeightKg: Value(el.plannedWeightKg == null
+                        ? null
+                        : el.plannedWeightKg!.clamp(0.0, 1000.0)),
                     doneSets: Value(el.doneSets),
                     doneReps: Value(el.doneReps),
-                    doneWeightKg: Value(el.doneWeightKg),
+                    doneWeightKg: Value(el.doneWeightKg == null
+                        ? null
+                        : el.doneWeightKg!.clamp(0.0, 1000.0)),
                     done: Value(el.done),
                     note: Value(el.note),
                     orderIdx: Value(el.orderIdx),

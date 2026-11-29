@@ -135,19 +135,19 @@ class _DateTitle extends ConsumerWidget {
           icon: const Icon(Icons.chevron_left),
           onPressed: () => ref.read(selectedDateProvider.notifier).shift(-1),
         ),
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // R4 N-13：320dp/大字号下日期文本自适应，防 AppBar 溢出
-            Flexible(
-              child: FittedBox(
+        // R5-N-02：Flexible 提到 Row 直接子级，FittedBox 才能拿到有限宽度缩放
+        Flexible(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(isToday ? '今天' : date,
                     style: const TextStyle(fontWeight: FontWeight.w600)),
               ),
-            ),
-            Text(weekdayName(weekdayOf(date)), style: const TextStyle(fontSize: 11)),
-          ],
+              Text(weekdayName(weekdayOf(date)), style: const TextStyle(fontSize: 11)),
+            ],
+          ),
         ),
         IconButton(
           icon: const Icon(Icons.chevron_right),

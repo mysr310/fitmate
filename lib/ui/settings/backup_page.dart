@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -57,11 +57,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     // R4 N-05：忙碌时不再排队自动恢复（恢复成功会 popUntil 关掉本页，队列
     // 没有机会消费）——改为直接登记进备份历史，用户可在历史中手动恢复
     if (_restoring || _busy) {
-      await _registerLanFile(path);
+      final registered = await _registerLanFile(path);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('正在备份/恢复，电脑上传的文件已登记到备份历史，稍后可在历史中恢复'),
-          duration: Duration(seconds: 5),
+        // R5-N-09：登记失败如实提示，不假报成功
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(registered
+              ? '正在备份/恢复，电脑上传的文件已登记到备份历史，稍后可在历史中恢复'
+              : '电脑上传的文件已保存到磁盘，但登记失败——请稍后在备份历史中手动导入'),
+          duration: const Duration(seconds: 5),
         ));
       }
       return;
@@ -69,8 +72,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     await _handleLanFile(path);
   }
 
-  /// 登记上传文件进备份历史（不触发恢复流程）
-  Future<void> _registerLanFile(String path) async {
+  /// 登记上传文件进备份历史（不触发恢复流程）；返回是否登记成功
+  Future<bool> _registerLanFile(String path) async {
     try {
       final f = File(path);
       await ref.read(backupServiceProvider).db.addBackup(BackupsCompanion.insert(
@@ -79,7 +82,10 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             kind: const Value('lan'),
             createdAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
           ));
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _handleLanFile(String path) async {
