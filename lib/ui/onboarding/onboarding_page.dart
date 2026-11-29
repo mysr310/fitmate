@@ -324,6 +324,9 @@ class _NumField extends StatefulWidget {
 class _NumFieldState extends State<_NumField> {
   late final TextEditingController _ctrl = widget.controller ??
       TextEditingController(text: widget.initial.toString());
+  // R6-N-01：只有内部创建的控制器才由本组件释放；
+  // 父级传入的控制器归父级所有（父级 dispose 时统一释放）
+  bool get _ownsController => widget.controller == null;
 
   @override
   void didUpdateWidget(covariant _NumField oldWidget) {
@@ -337,7 +340,7 @@ class _NumFieldState extends State<_NumField> {
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    if (_ownsController) _ctrl.dispose();
     super.dispose();
   }
 
