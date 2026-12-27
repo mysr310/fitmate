@@ -97,15 +97,26 @@ class _MealPlanPageState extends ConsumerState<MealPlanPage> {
             content = MealPlanContentAi.fromJsonString(plan.contentJson);
           } catch (_) {
             return Center(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Text('食谱内容解析失败（可能来自旧版本数据）'),
                     const SizedBox(height: 12),
-                    FilledButton(onPressed: _busy ? null : _generate,
-                        child: const Text('重新生成本周食谱')),
+                    FilledButton(
+                      onPressed: _busy ? null : _generate,
+                      child: Text(isStaleWeek ? '重新生成这一周的食谱' : '重新生成本周食谱'),
+                    ),
+                    if (isStaleWeek) ...[
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        onPressed: () =>
+                            setState(() => _weekStart = currentWeekStart()),
+                        icon: const Icon(Icons.today, size: 16),
+                        label: const Text('切换到本周'),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -261,44 +272,54 @@ class _EmptyMealPlan extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
+    // 横屏 / 大字号下可滚动，避免内容纵向溢出把「生成」按钮挤出屏幕
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
         padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.restaurant_menu, size: 72, color: scheme.outline),
-            const SizedBox(height: 16),
-            Text(staleWeek ? '这一周还没有食谱' : '还没有本周食谱',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 8),
-            Text(
-              'AI 会以你最近一次体重记录${latestWeight != null ? '（${fmtWeight(latestWeight!)}kg）' : ''}为基准，\n结合训练安排生成一周每日食谱（含用餐时间）',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: scheme.outline, fontSize: 13, height: 1.6),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: constraints.maxHeight.isFinite
+                ? (constraints.maxHeight - 64).clamp(0.0, double.infinity)
+                : 0,
+          ),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.restaurant_menu, size: 72, color: scheme.outline),
+                const SizedBox(height: 16),
+                Text(staleWeek ? '这一周还没有食谱' : '还没有本周食谱',
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                Text(
+                  'AI 会以你最近一次体重记录${latestWeight != null ? '（${fmtWeight(latestWeight!)}kg）' : ''}为基准，\n结合训练安排生成一周每日食谱（含用餐时间）',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: scheme.outline, fontSize: 13, height: 1.6),
+                ),
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: busy ? null : onGenerate,
+                  icon: busy
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.auto_awesome),
+                  label: Text(busy
+                      ? 'AI 正在制定食谱…'
+                      : (staleWeek ? '生成这一周的食谱' : '生成本周食谱')),
+                ),
+                if (staleWeek) ...[
+                  const SizedBox(height: 12),
+                  TextButton.icon(
+                    onPressed: onBackToCurrent,
+                    icon: const Icon(Icons.today, size: 16),
+                    label: const Text('切换到本周'),
+                  ),
+                ],
+              ],
             ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: busy ? null : onGenerate,
-              icon: busy
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Icon(Icons.auto_awesome),
-              label: Text(busy
-                  ? 'AI 正在制定食谱…'
-                  : (staleWeek ? '生成这一周的食谱' : '生成本周食谱')),
-            ),
-            if (staleWeek) ...[
-              const SizedBox(height: 12),
-              TextButton.icon(
-                onPressed: onBackToCurrent,
-                icon: const Icon(Icons.today, size: 16),
-                label: const Text('切换到本周'),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
@@ -350,8 +371,14 @@ class _DayCard extends StatelessWidget {
                     ),
                   const Spacer(),
                   if (day.meals.isNotEmpty)
-                    Text('约 ${fmtKcal(day.kcal)} 千卡',
-                        style: TextStyle(fontSize: 12, color: scheme.outline)),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text('约 ${fmtKcal(day.kcal)} 千卡',
+                            style: TextStyle(fontSize: 12, color: scheme.outline)),
+                      ),
+                    ),
                 ],
               ),
               if (day.meals.isEmpty)

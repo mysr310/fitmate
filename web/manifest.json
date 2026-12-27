@@ -1,11 +1,11 @@
 {
-    "name": "fitmate",
-    "short_name": "fitmate",
+    "name": "健身管家",
+    "short_name": "健身管家",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0E9F6E",
+    "theme_color": "#0E9F6E",
+    "description": "AI 训练计划 / 每周食谱 / 拍照识别卡路里 / 体重管理 / 备份互通",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/utils.dart';
+import '../../core/validators.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
 
@@ -343,10 +344,12 @@ class _ExerciseCard extends StatelessWidget {
             const SizedBox(height: 6),
             Row(
               children: [
-                Text('完成 ${item.doneCount}/${item.sets.length} 组'
-                    '${item.totalWeight > 0 ? ' · ${item.totalVolumeText}' : ''}',
-                    style: TextStyle(fontSize: 12, color: scheme.primary)),
-                const Spacer(),
+                Expanded(
+                  child: Text('完成 ${item.doneCount}/${item.sets.length} 组'
+                      '${item.totalWeight > 0 ? ' · ${item.totalVolumeText}' : ''}',
+                      style: TextStyle(fontSize: 12, color: scheme.primary)),
+                ),
+                const SizedBox(width: 8),
                 TextButton.icon(
                   onPressed: () {
                     item.sets.add(_SetState(reps: item.plan.reps, weight: item.plan.weightKg));
@@ -398,7 +401,11 @@ class _ExerciseCard extends StatelessWidget {
           );
           if (ok == true) {
             set.reps = repsCtrl.text.trim().isEmpty ? set.reps : repsCtrl.text.trim();
-            set.weight = double.tryParse(weightCtrl.text);
+            // M-08：parseFinite 拒绝 NaN/Infinity/非法数；负重钳制在 0-1000kg
+            final parsedWeight = parseFinite(weightCtrl.text);
+            set.weight = parsedWeight == null
+                ? null
+                : parsedWeight.clamp(0.0, 1000.0).toDouble();
             onChanged();
           }
         } finally {

@@ -151,14 +151,19 @@ class _PlanGeneratePageState extends ConsumerState<PlanGeneratePage> {
           const SizedBox(height: 20),
           const Text('训练水平', style: TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: '新手', label: Text('新手')),
-              ButtonSegment(value: '有一定基础', label: Text('有基础')),
-              ButtonSegment(value: '高级', label: Text('高级')),
-            ],
-            selected: {_level},
-            onSelectionChanged: (s) => setState(() => _level = s.first),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: '新手', label: Text('新手')),
+                ButtonSegment(value: '有一定基础', label: Text('有基础')),
+                ButtonSegment(value: '高级', label: Text('高级')),
+              ],
+              selected: {_level},
+              showSelectedIcon: false,
+              onSelectionChanged: (s) => setState(() => _level = s.first),
+            ),
           ),
           const SizedBox(height: 20),
           const Text('每周训练天数', style: TextStyle(fontWeight: FontWeight.w600)),

@@ -1,6 +1,8 @@
 /// 器材库内置种子数据（随 APK 离线打包）。
-/// image 指向 `assets/equipment/<slug>.jpg`（由 tool/fetch_equipment_images.ps1 生成）；
-/// 图片缺失时 UI 用 emoji 兜底。aliases 用于训练计划动作名的器材匹配（逗号分隔）。
+/// image 指向 `assets/equipment/<slug>.jpg`（统一风格 CC0 动作演示插画，
+/// 来源 hitmanrepo/open-exercise-illustrations，见 equipment_images.dart 署名）；
+/// 暂无对应插画的器材 image 为空，UI 用统一深色图标卡兜底。
+/// aliases 用于训练计划动作名的器材匹配（逗号分隔）。
 class EquipmentSeed {
   final String name;
   final String category; // 自由重量 / 固定器械 / 有氧心肺 / 小件辅助 / 徒手
@@ -87,7 +89,7 @@ const List<EquipmentSeed> kEquipmentSeed = [
     name: '卧推凳',
     category: _catFree,
     emoji: '🛏️',
-    image: '', // 未找到合格开放版权照片，用 emoji 兜底
+    image: 'assets/equipment/bench.jpg',
     usage: '① 平板卧推：躺平、双脚踩实地面、肩胛后收下沉；② 上斜凳（30-45°）用于上胸；③ 眼睛在杆的正下方；④ 助手或安全销保护时才上大重量。',
     mistakes: '常见错误：臀部离凳借力；凳子太滑没固定好就躺上去。',
     aliases: '健身凳,平板凳,训练凳,bench',
@@ -214,7 +216,7 @@ const List<EquipmentSeed> kEquipmentSeed = [
     name: '腿弯举机',
     category: _catMachine,
     emoji: '🦶',
-    image: '', // 未找到合格开放版权照片，用 emoji 兜底
+    image: 'assets/equipment/leg_curl.jpg',
     usage: '① 俯卧式：脸朝下趴好，脚踝后方抵住挡垫；② 呼气屈膝把挡垫拉近臀部，顶端收缩腘绳肌；③ 缓慢还原；坐姿式则躯干略前倾固定髋部。',
     mistakes: '常见错误：臀部抬起借力；动作幅度只有一半；重量过重腰部代偿。',
     aliases: 'leg curl,腘绳肌弯举,俯卧腿弯举,屈腿机,腿弯举',
@@ -223,7 +225,7 @@ const List<EquipmentSeed> kEquipmentSeed = [
     name: '髋外展机',
     category: _catMachine,
     emoji: '🔀',
-    image: '', // 未找到合格开放版权照片，用 emoji 兜底
+    image: 'assets/equipment/hip_abduction.jpg',
     usage: '① 坐稳后双腿外侧（外展）或内侧（内收模式）抵住挡垫；② 呼气向外/向内推开挡垫，感受臀部或大腿内侧发力；③ 顶端停顿，缓慢合拢不撞击。',
     mistakes: '常见错误：身体后仰借力；幅度过大牵拉关节；重量过大膝盖受压。',
     aliases: 'hip abduction,髋内收机,外展机,夹腿机,扩髋机',
@@ -232,7 +234,7 @@ const List<EquipmentSeed> kEquipmentSeed = [
     name: '提踵机',
     category: _catMachine,
     emoji: '🦩',
-    image: '', // 未找到合格开放版权照片，用 emoji 兜底
+    image: 'assets/equipment/calf_raise.jpg',
     usage: '① 前脚掌踩踏板边缘，脚跟悬空；② 肩部顶住肩垫（站姿）或膝部压垫（坐姿）；③ 尽量踮起脚尖到最高点停 1 秒，再缓慢下沉到最低点拉伸小腿。',
     mistakes: '常见错误：幅度太小的快速弹跳；膝盖参与发力；重量过大脚踝不稳。',
     aliases: 'calf raise,踮脚机,小腿训练器,提踵训练器,提踵',
@@ -241,7 +243,7 @@ const List<EquipmentSeed> kEquipmentSeed = [
     name: '山羊挺身机',
     category: _catMachine,
     emoji: '🐐',
-    image: '', // 未找到合格开放版权照片，用 emoji 兜底
+    image: 'assets/equipment/back_extension.jpg',
     usage: '① 髋部靠在高垫上沿，脚踝勾住后方挡钩；② 身体下放至约 60-90° 弯曲，腰背保持平直；③ 用下背和臀部发力抬起身体至躯干与腿成一直线即可（不要过度后仰）。',
     mistakes: '常见错误：起身时大幅超伸后仰挤压腰椎；用颈部带动抬头。',
     aliases: 'roman chair,背伸机,45度背伸,山羊挺身,背部伸展器',
@@ -250,7 +252,7 @@ const List<EquipmentSeed> kEquipmentSeed = [
     name: '助力引体机',
     category: _catMachine,
     emoji: '🙌',
-    image: '', // 未找到合格开放版权照片，用 emoji 兜底
+    image: 'assets/equipment/assisted_pullup.jpg',
     usage: '① 设置助力重量：助力越大实际负担越小（新手从体重的一半助力开始）；② 膝盖跪到垫上，双手握杆按正常引体向上执行；③ 想进阶就逐步调小助力。',
     mistakes: '常见错误：助力一直不减（会停在舒适区）；下巴前伸够杠。',
     aliases: 'assisted pull up,助力单杠,引体助力机,助力引体向上机',
@@ -305,7 +307,7 @@ const List<EquipmentSeed> kEquipmentSeed = [
     name: '登山机',
     category: _catCardio,
     emoji: '🪜',
-    image: '', // 未找到合格开放版权照片，用 emoji 兜底
+    image: 'assets/equipment/stair_climber.jpg',
     usage: '① 双手轻扶扶手（不要撑住身体）；② 每一步把踏板踩到底，全脚掌受力，身体保持直立；③ 调节速度到自己能保持 15 分钟以上的档位。',
     mistakes: '常见错误：扶手撑得太多（强度骤降）；步幅太小踮脚尖。',
     aliases: 'stairmaster,爬楼机,台阶机,踏步机,楼梯机',
@@ -342,7 +344,7 @@ const List<EquipmentSeed> kEquipmentSeed = [
     name: '瑜伽垫',
     category: _catAccessory,
     emoji: '🧘',
-    image: 'assets/equipment/yoga_mat.jpg',
+    image: '', // 暂无统一风格 CC0 动作插画，用 emoji 图标兜底
     usage: '① 平铺在平整地面，防滑面朝上；② 用于垫上训练：卷腹、平板支撑、拉伸、瑜伽；③ 用湿布擦拭晾干，避免暴晒。',
     mistakes: '常见错误：垫子在光滑地面滑动（选带防滑纹路的）；重训把哑铃直接压垫上留下压痕。',
     aliases: '健身垫,训练垫,yoga mat,防滑垫',
@@ -360,7 +362,7 @@ const List<EquipmentSeed> kEquipmentSeed = [
     name: '筋膜枪',
     category: _catAccessory,
     emoji: '🔫',
-    image: 'assets/equipment/massage_gun.jpg',
+    image: '', // 暂无统一风格 CC0 动作插画，用 emoji 图标兜底
     usage: '① 选择合适的按摩头（球形最通用）；② 按在目标肌肉上缓慢移动，每个区域 1-2 分钟；③ 档位从低到高，酸痛明显处停留不超过 30 秒；④ 不用于颈前侧、腋窝、大血管和骨骼突出处。',
     mistakes: '常见错误：档位越高越好（过强会淤青）；按在关节和骨头上。',
     aliases: 'massage gun,按摩枪,电动筋膜枪',
@@ -369,7 +371,7 @@ const List<EquipmentSeed> kEquipmentSeed = [
     name: '举重腰带',
     category: _catAccessory,
     emoji: '🎽',
-    image: 'assets/equipment/weightlifting_belt.jpg',
+    image: '', // 暂无统一风格 CC0 动作插画，用 emoji 图标兜底
     usage: '① 用于大重量深蹲/硬拉/推举（一般到 1 倍体重以上再考虑）；② 佩戴在腰部肋骨与髋骨之间，收紧扣子留一掌可插入的松紧；③ 吸气顶住腰带（腹式撑压）再发力；④ 组间放松，全程佩戴反而削弱核心。',
     mistakes: '常见错误：系得过紧影响呼吸；轻重量也依赖腰带；腰带代替核心训练。',
     aliases: 'weightlifting belt,护腰,健身腰带,深蹲腰带',
@@ -378,7 +380,7 @@ const List<EquipmentSeed> kEquipmentSeed = [
     name: '助力带',
     category: _catAccessory,
     emoji: '🪢',
-    image: '', // 未找到合格开放版权照片，用 emoji 兜底
+    image: '', // 暂无统一风格 CC0 动作插画，用 emoji 图标兜底
     usage: '① 布带一端穿过环形成圈，手腕穿入；② 剩余部分缠绕杠铃杆（向内缠 2-3 圈拉紧）；③ 用于硬拉、划船等握力先崩的动作，让目标肌肉得到充分刺激。',
     mistakes: '常见错误：缠绕方向不对（应与握杆反方向缠）；小重量也依赖助力带，握力得不到训练。',
     aliases: 'lifting straps,拉带,腕带拉力,握力带',
@@ -387,7 +389,7 @@ const List<EquipmentSeed> kEquipmentSeed = [
     name: '护腕',
     category: _catAccessory,
     emoji: '🩹',
-    image: 'assets/equipment/wrist_wraps.jpg',
+    image: '', // 暂无统一风格 CC0 动作插画，用 emoji 图标兜底
     usage: '① 缠绕在手腕处（拇指环固定），推类动作（卧推/肩推）时提供腕部稳定；② 松紧适中：能发力但不过度压迫；③ 大重量推日使用，日常训练可不用。',
     mistakes: '常见错误：缠得过紧发麻；缠在手腕下方变成"手套"式固定。',
     aliases: 'wrist wraps,腕托,手腕护具,绷带',
@@ -405,7 +407,7 @@ const List<EquipmentSeed> kEquipmentSeed = [
     name: '波速球',
     category: _catAccessory,
     emoji: '🏐',
-    image: 'assets/equipment/bosu.jpg',
+    image: '', // 暂无统一风格 CC0 动作插画，用 emoji 图标兜底
     usage: '① 平面朝下、弧面朝上：站立在上面练平衡（深蹲/单腿站立）；② 平面朝上、弧面朝下：俯卧撑/平板支撑增加不稳定；③ 新手先扶墙或椅子适应。',
     mistakes: '常见错误：一上来就做大重量动作；球面湿滑时不穿防滑鞋。',
     aliases: 'bosu ball,半圆平衡球,半球训练器,波索球',
@@ -414,7 +416,7 @@ const List<EquipmentSeed> kEquipmentSeed = [
     name: '跳箱',
     category: _catAccessory,
     emoji: '📦',
-    image: '', // 未找到合格开放版权照片，用 emoji 兜底
+    image: 'assets/equipment/plyo_box.jpg',
     usage: '① 从低高度（30-40cm）开始，面对箱子站立；② 摆臂屈膝半蹲，起跳后双脚轻落在箱顶（不是深深蹲跳）；③ 落箱后站直再走下（不要跳下，除非进阶）；④ 练下肢爆发力。',
     mistakes: '常见错误：箱子过高跳不上磕胫骨；跳下落地膝盖锁死。',
     aliases: 'plyo box,plyometric box,爆发力箱,药球箱',
@@ -459,7 +461,7 @@ const List<EquipmentSeed> kEquipmentSeed = [
     name: '平衡垫',
     category: _catAccessory,
     emoji: '🟦',
-    image: '', // 未找到合格开放版权照片，用 emoji 兜底
+    image: '', // 暂无统一风格 CC0 动作插画，用 emoji 图标兜底
     usage: '① 站在软垫上练习单腿站立、闭眼站立等平衡训练；② 也可在上面做深蹲、俯身划船增加不稳定性；③ 跌倒风险，旁边留扶手或墙面。',
     mistakes: '常见错误：垫子太软当普通地垫用；大重量训练站上去。',
     aliases: 'balance pad,软垫,稳定垫,感统垫',

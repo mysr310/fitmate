@@ -85,4 +85,44 @@ void main() {
     // 结束 SnackBar 计时器，避免测试结束时残留 Timer
     await tester.pump(const Duration(seconds: 5));
   });
+
+  testWidgets('窄屏 320dp 下按钮区不溢出且「保存模型」完整可见', (tester) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final config = AiConfig(
+      id: 1,
+      name: 'DeepSeek',
+      baseUrl: 'https://api.deepseek.com',
+      apiKey: 'sk-test',
+      extraHeaders: '',
+      createdAt: 0,
+    );
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        aiConfigsProvider.overrideWith((ref) => Stream.value([config])),
+        settingsMapProvider.overrideWith((ref) => Stream.value({
+              'slot_vision_profile_id': '1',
+              'slot_vision_model': 'deepseek-flash',
+              'slot_vision_effort': 'high',
+            })),
+        settingsControllerProvider.overrideWith((ref) => settings),
+      ],
+      child: const MaterialApp(home: AiConfigPage()),
+    ));
+    await tester.pumpAndSettle();
+
+    final save = find.widgetWithText(FilledButton, '保存模型').first;
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull, reason: '窄屏下不应出现 RenderFlex 溢出');
+    expect(save, findsOneWidget);
+    final rect = tester.getRect(save);
+    expect(rect.left, greaterThanOrEqualTo(0));
+    expect(rect.right, lessThanOrEqualTo(320), reason: '保存按钮必须完整落在屏幕内');
+  });
 }

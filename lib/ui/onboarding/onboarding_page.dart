@@ -57,15 +57,21 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
           _sex = profile.sex;
           _age = profile.age;
           _height = profile.heightCm;
+          _weight = profile.weightKg;
+          _weightCtrl.text = fmtWeight(profile.weightKg);
           _activity = activityFrom(profile.activityLevel);
           _goal = goalFrom(profile.goal);
           if (profile.targetWeightKg != null) _targetCtrl.text = fmtWeight(profile.targetWeightKg!);
         });
-        // 体重用最新一次记录（档案里的 weightKg 是建档冗余值）
+        // 体重用最新一次记录（档案里的 weightKg 是建档冗余值）；
+        // 同步回写输入框，否则重新初始化时会沿用默认 65kg 覆盖真实体重
         final db = ref.read(databaseProvider);
         final latest = await db.latestWeight();
         if (latest != null && mounted) {
-          setState(() => _weight = latest);
+          setState(() {
+            _weight = latest;
+            _weightCtrl.text = fmtWeight(latest);
+          });
         }
       }
     });
@@ -164,13 +170,15 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
         onStepCancel: () => setState(() => _step = (_step - 1).clamp(0, 2)),
         controlsBuilder: (context, details) => Padding(
           padding: const EdgeInsets.only(top: 16),
-          child: Row(
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               FilledButton(
                 onPressed: _finishing ? null : details.onStepContinue,
                 child: Text(_step == 2 ? '开始使用' : '下一步'),
               ),
-              if (_step > 0) const SizedBox(width: 12),
               if (_step > 0)
                 TextButton(onPressed: details.onStepCancel, child: const Text('上一步')),
             ],
@@ -193,6 +201,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                     ButtonSegment(value: 'female', label: Text('女')),
                   ],
                   selected: {_sex},
+                  showSelectedIcon: false,
                   onSelectionChanged: (s) => setState(() => _sex = s.first),
                 ),
                 const SizedBox(height: 12),
@@ -246,12 +255,17 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                 const Divider(height: 24),
                 const Text('健身目标'),
                 const SizedBox(height: 8),
-                SegmentedButton<GoalType>(
-                  segments: GoalType.values
-                      .map((g) => ButtonSegment(value: g, label: Text(g.label)))
-                      .toList(),
-                  selected: {_goal},
-                  onSelectionChanged: (s) => setState(() => _goal = s.first),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: SegmentedButton<GoalType>(
+                    segments: GoalType.values
+                        .map((g) => ButtonSegment(value: g, label: Text(g.label)))
+                        .toList(),
+                    selected: {_goal},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (s) => setState(() => _goal = s.first),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextField(

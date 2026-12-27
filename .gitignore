@@ -46,9 +46,16 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
-# Web Ô¤ÀÀÖĞÎÄ×ÖÌå£¨Ô¼17MB£¬½ö±¾µØ±£Áô£»ĞèÒªÊ±´Ó noto-cjk ²Ö¿âÏÂÔØ·Åµ½ web/fonts/£© 
-web/fonts/*.otf  
- 
-# ±¾µØÔËÎ¬½Å±¾Óë Web Ô¤ÀÀ×ÖÌå²»Èë¿â 
-tool/*.ps1 
-web/fonts/*.otf 
+# Web é¢„è§ˆä¸­æ–‡å­—ä½“ï¼ˆçº¦17MBï¼Œä»…æœ¬åœ°ä¿ç•™ï¼›éœ€è¦æ—¶ä» noto-cjk ä»“åº“ä¸‹è½½æ”¾åˆ° web/fonts/ï¼‰
+web/fonts/*.otf
+
+# æœ¬åœ°è¿ç»´è„šæœ¬ä¸ Web é¢„è§ˆå­—ä½“ä¸å…¥åº“
+tool/*.ps1
+
+# å‘å¸ƒç­¾åå¯†é’¥ä¸å¤‡ä»½ï¼ˆç»ä¸å…è®¸å…¥åº“ï¼›å®é™…å¤‡ä»½åœ¨å·¥ä½œåŒºæ ¹ release-signing/ï¼Œä½äºæœ¬ä»“åº“å¤–ï¼‰
+/release-signing/
+*.p12
+*.jks
+*.keystore
+key.properties
+

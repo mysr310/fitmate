@@ -135,14 +135,22 @@ class _PlanPreviewPageState extends ConsumerState<PlanPreviewPage> {
                                       child: Row(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          Text('•  ${ex.name}',
-                                              style: const TextStyle(fontSize: 13)),
-                                          const Spacer(),
-                                          Text(
-                                            '${ex.sets}组×${ex.reps}'
-                                            '${ex.weightKg != null ? ' · ${ex.weightKg!.toStringAsFixed(ex.weightKg! % 1 == 0 ? 0 : 1)}kg' : ''}',
-                                            style: TextStyle(
-                                                fontSize: 12, color: scheme.outline),
+                                          Expanded(
+                                            child: Text('•  ${ex.name}',
+                                                style: const TextStyle(fontSize: 13)),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Flexible(
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              alignment: Alignment.centerRight,
+                                              child: Text(
+                                                '${ex.sets}组×${ex.reps}'
+                                                '${ex.weightKg != null ? ' · ${ex.weightKg!.toStringAsFixed(ex.weightKg! % 1 == 0 ? 0 : 1)}kg' : ''}',
+                                                style: TextStyle(
+                                                    fontSize: 12, color: scheme.outline),
+                                              ),
+                                            ),
                                           ),
                                         ],
                                       ),
@@ -178,18 +186,11 @@ class _PlanPreviewPageState extends ConsumerState<PlanPreviewPage> {
             ),
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
             child: SafeArea(
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _saving ? null : () => _save(makeActive: false),
-                      icon: const Icon(Icons.save_outlined),
-                      label: const Text('保存不启用'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
+                  SizedBox(
+                    width: double.infinity,
                     child: FilledButton.icon(
                       onPressed: _saving ? null : () => _save(makeActive: true),
                       icon: _saving
@@ -197,8 +198,17 @@ class _PlanPreviewPageState extends ConsumerState<PlanPreviewPage> {
                               width: 16,
                               height: 16,
                               child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : const Icon(Icons.check_circle_outline),
+                          : const Icon(Icons.check_circle_outline_rounded),
                       label: const Text('保存并设为当前'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _saving ? null : () => _save(makeActive: false),
+                      icon: const Icon(Icons.save_outlined),
+                      label: const Text('保存不启用'),
                     ),
                   ),
                 ],

@@ -13,6 +13,7 @@
 | 今日 | 热量环（摄入/预算）、三大营养素进度、今日训练卡片、体重快捷记录 |
 | 饮食 | 拍照 / 相册 / 文字描述 → AI 估算热量与蛋白质/脂肪/碳水 → 确认入账；常吃食物库自动沉淀；按 Mifflin-St Jeor 公式计算每日预算 |
 | 训练 | AI 结合身体档案 + 近 7 天摄入热量 + 体重趋势生成周计划；逐组打卡执行；历史记录；多计划保存切换 |
+| 器材库 | 49 件常见器材：统一风格动作演示插画（CC0）、使用教程、常见错误，与训练动作名联动 |
 | 体重 | 记录与折线趋势图、目标体重进度 |
 | 备份 | 一键备份全部数据为 `.fitbak`（zip 包，**不含 API Key**）；经微信「文件传输助手」发送到电脑；恢复时手机微信里点开文件「用其他应用打开」即可；另有局域网网页直传备用通道 |
 
@@ -22,7 +23,8 @@
 
 - DeepSeek：`https://api.deepseek.com`（Key 在 platform.deepseek.com）
 - 智谱 GLM：`https://open.bigmodel.cn/api/paas/v4`（Key 在 bigmodel.cn）
-- OpenAI 或任意中转站
+- OpenCode Go：`https://opencode.ai/zen/go/v1`（Key 在 opencode.ai/auth，自动附带会话请求头）
+- OpenAI 或任意兼容中转站
 
 两个模型槽位可分别指定（可混搭）：**拍照识别食物**用视觉模型（如 glm-4.6v / DeepSeek 视觉模型），**生成训练计划**用文本模型（如 deepseek-chat / glm-4.6）。API Key 只存在手机 App 内，不进代码仓库。
 
@@ -33,6 +35,17 @@
 ```bash
 flutter build apk --release
 ```
+
+### 发布签名（v1.2.0 起）
+
+- 发布构建使用固定密钥库签名，CI 从仓库 `Settings → Secrets and variables → Actions` 读取：
+  `ANDROID_KEYSTORE_BASE64`（PKCS12 base64）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`、
+  `ANDROID_CERT_SHA256`（期望发布证书 SHA-256，**64 位小写十六进制、无冒号无空格**，tag 构建必填，构建后由 `apksigner` 比对）。
+- 工作流在 `Prepare release signing` 步骤还原 `android/fitmate-release.p12` 与 `android/key.properties`（均已 gitignore）；
+  **tag `v*` 构建若 Secrets 不完整会直接失败**，不会把 debug 签名 APK 挂到 Release。
+- 本地缺少 `android/key.properties` 时 `android/app/build.gradle.kts` 回退 debug 签名（仅 `flutter run --release`，不可用于发布）。
+- 密钥库离线备份与证书指纹记录在工作区根（**fitmate 仓库外**）的 `release-signing/`（**不入库**；仓库 `.gitignore` 也已忽略 `/release-signing/`、`*.p12`、`*.jks`、`*.keystore`、`key.properties` 防误提交）；丢失密钥会导致后续版本无法覆盖升级。
+- 历史说明：v1.0.0 / v1.1.0 由 CI 每次重新生成的 debug 密钥签名，彼此不能覆盖安装；v1.2.0 起统一为同一发布证书。
 
 ## 本地开发
 
@@ -53,7 +66,7 @@ Flutter · Riverpod · Drift(SQLite) · dio · fl_chart · image_picker · share
 ```
 lib/
   ai/          AI 客户端、提示词、容错 JSON 解析、服务
-  core/        主题与工具（日期/枚举/格式化）
+  core/        主题、通用组件与工具（日期/枚举/格式化）
   data/db/     Drift 表与应用数据库
   services/    热量预算、备份恢复、局域网传输、照片存储
   ui/          今日 / 饮食 / 训练 / 体重 / 我的 五个模块页面

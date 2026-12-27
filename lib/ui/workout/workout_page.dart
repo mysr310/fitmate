@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme.dart';
+import '../../core/ui.dart';
 import '../../core/utils.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
@@ -32,7 +34,7 @@ class WorkoutPage extends ConsumerWidget {
           ),
           IconButton(
             tooltip: '历史记录',
-            icon: const Icon(Icons.history),
+            icon: const Icon(Icons.history_rounded),
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const PlanHistoryPage()),
@@ -40,9 +42,10 @@ class WorkoutPage extends ConsumerWidget {
           ),
           IconButton(
             tooltip: '计划管理',
-            icon: const Icon(Icons.more_vert),
+            icon: const Icon(Icons.more_horiz_rounded),
             onPressed: () => _showPlanManager(context, ref),
           ),
+          const SizedBox(width: 4),
         ],
       ),
       body: planAsync.when(
@@ -50,7 +53,14 @@ class WorkoutPage extends ConsumerWidget {
         error: (e, _) => Center(child: Text('加载失败：$e')),
         data: (plan) {
           if (plan == null) {
-            return _EmptyPlan(onGenerate: () => _goGenerate(context));
+            return AppEmptyState(
+              icon: Icons.fitness_center_rounded,
+              title: '还没有训练计划',
+              message: 'AI 会根据你的身体数据、近期热量摄入和体重趋势\n生成适合你的一周计划',
+              actionLabel: 'AI 生成我的第一份计划',
+              actionIcon: Icons.auto_awesome_rounded,
+              onAction: () => _goGenerate(context),
+            );
           }
           return _WeekView(plan: plan);
         },
@@ -58,7 +68,7 @@ class WorkoutPage extends ConsumerWidget {
       floatingActionButton: planAsync.value != null
           ? FloatingActionButton.extended(
               onPressed: () => _goGenerate(context),
-              icon: const Icon(Icons.auto_awesome),
+              icon: const Icon(Icons.auto_awesome_rounded),
               label: const Text('AI 生成新计划'),
             )
           : null,
@@ -79,13 +89,15 @@ class WorkoutPage extends ConsumerWidget {
       builder: (ctx) => Consumer(builder: (ctx, ref2, _) {
         final plansAsync = ref2.watch(allPlansProvider);
         final plans = plansAsync.value ?? const <WorkoutPlan>[];
+        final scheme = Theme.of(ctx).colorScheme;
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               const Padding(
-                padding: EdgeInsets.all(12),
-                child: Text('计划管理', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text('计划管理',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
               ),
               if (plans.isEmpty)
                 const Padding(
@@ -96,13 +108,16 @@ class WorkoutPage extends ConsumerWidget {
                 Flexible(
                   child: ListView(
                     shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     children: [
                       ...plans.map((p) => ListTile(
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14)),
                             leading: Icon(
-                              p.isActive ? Icons.check_circle : Icons.circle_outlined,
-                              color: p.isActive
-                                  ? Theme.of(ctx).colorScheme.primary
-                                  : null,
+                              p.isActive
+                                  ? Icons.check_circle_rounded
+                                  : Icons.radio_button_unchecked_rounded,
+                              color: p.isActive ? scheme.primary : scheme.outline,
                             ),
                             title: Text(p.name),
                             subtitle: Text(
@@ -112,14 +127,13 @@ class WorkoutPage extends ConsumerWidget {
                               await ref2.read(databaseProvider).setActivePlan(p.id);
                             },
                             trailing: IconButton(
-                              icon: const Icon(Icons.delete_outline),
+                              icon: const Icon(Icons.delete_outline_rounded),
                               onPressed: () async {
                                 final ok = await showDialog<bool>(
                                   context: ctx,
                                   builder: (dctx) => AlertDialog(
                                     title: const Text('删除计划'),
-                                    content:
-                                        Text('确定删除「${p.name}」？该操作不可恢复。'),
+                                    content: Text('确定删除「${p.name}」？该操作不可恢复。'),
                                     actions: [
                                       TextButton(
                                           onPressed: () => Navigator.pop(dctx, false),
@@ -139,13 +153,13 @@ class WorkoutPage extends ConsumerWidget {
                     ],
                   ),
                 ),
-              const Divider(),
+              const Divider(height: 20),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
-                    icon: const Icon(Icons.auto_awesome),
+                    icon: const Icon(Icons.auto_awesome_rounded),
                     label: const Text('AI 生成新计划'),
                     onPressed: () {
                       // L-07：pop 与 push 用同一个 Navigator，避免竞态
@@ -157,48 +171,11 @@ class WorkoutPage extends ConsumerWidget {
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
             ],
           ),
         );
       }),
-    );
-  }
-}
-
-class _EmptyPlan extends StatelessWidget {
-  final VoidCallback onGenerate;
-
-  const _EmptyPlan({required this.onGenerate});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.fitness_center, size: 72, color: scheme.outline),
-            const SizedBox(height: 16),
-            const Text('还没有训练计划',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 8),
-            Text(
-              'AI 会根据你的身体数据、近期热量摄入和体重趋势\n生成适合你的一周计划',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: scheme.outline, fontSize: 13),
-            ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: onGenerate,
-              icon: const Icon(Icons.auto_awesome),
-              label: const Text('AI 生成我的第一份计划'),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -221,79 +198,113 @@ class _WeekView extends ConsumerWidget {
       data: (days) {
         final hint = hintAsync.value;
         return ListView(
-          padding: const EdgeInsets.only(bottom: 96, top: 8),
+          padding: const EdgeInsets.only(bottom: 100, top: 6),
           children: [
             // 每周联动调整：生成后有新体重 / 新的一周 → 提示按最新体重重新生成
             if (hint != null && hint.needs)
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                child: Card(
-                  color: scheme.tertiaryContainer.withValues(alpha: 0.45),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                    child: Row(
-                      children: [
-                        Icon(Icons.update, size: 20, color: scheme.onTertiaryContainer),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            hint.latestWeight != null
-                                ? '${hint.reason}（最近体重 ${fmtWeight(hint.latestWeight!)}kg）'
-                                : hint.reason,
-                            style: TextStyle(
-                                fontSize: 13, color: scheme.onTertiaryContainer, height: 1.4),
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                child: GradientCard(
+                  gradient: AppGradients.warm,
+                  borderRadius: BorderRadius.circular(20),
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  shadows: const [
+                    BoxShadow(
+                      color: Color(0x12F5A524),
+                      blurRadius: 16,
+                      offset: Offset(0, 6),
+                    ),
+                  ],
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const IconBadge(
+                            icon: Icons.auto_fix_high_rounded,
+                            color: AppColors.amber,
+                            size: 36,
+                            iconSize: 18,
+                            radius: 11,
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton.tonalIcon(
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              hint.latestWeight != null
+                                  ? '${hint.reason}（最近体重 ${fmtWeight(hint.latestWeight!)}kg）'
+                                  : hint.reason,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: AppColors.ink,
+                                height: 1.4,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.tonalIcon(
                           onPressed: () => Navigator.push(
                             context,
                             MaterialPageRoute(
                               builder: (_) => const PlanGeneratePage(adjustMode: true),
                             ),
                           ),
-                          icon: const Icon(Icons.auto_fix_high, size: 16),
+                          icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
                           label: const Text('按新体重调整'),
                           style: FilledButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
+                            minimumSize: const Size.fromHeight(42),
+                            backgroundColor: Colors.white.withValues(alpha: 0.85),
+                            foregroundColor: const Color(0xFF8A5B00),
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
+            // 计划标题
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 2),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
                       plan.name,
-                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
                     ),
                   ),
                   if (plan.source == 'ai')
-                    Chip(
-                      label: const Text('AI'),
-                      labelStyle: TextStyle(fontSize: 11, color: scheme.onPrimaryContainer),
-                      visualDensity: VisualDensity.compact,
-                      backgroundColor: scheme.primaryContainer,
+                    const Pill(
+                      label: 'AI 计划',
+                      icon: Icons.auto_awesome_rounded,
+                      backgroundColor: AppColors.primarySoft,
+                      foregroundColor: AppColors.primaryDark,
                     ),
                 ],
               ),
             ),
             if (plan.note.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-                child: Text(plan.note,
-                    style: TextStyle(fontSize: 12, color: scheme.outline)),
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+                child: Text(
+                  plan.note,
+                  style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+                ),
               ),
             const SizedBox(height: 4),
-            for (final day in days) _DayCard(
-              day: day,
-              isToday: day.weekday == todayWeekday,
-            ),
+            for (final day in days)
+              _DayCard(
+                day: day,
+                isToday: day.weekday == todayWeekday,
+              ),
           ],
         );
       },
@@ -311,11 +322,21 @@ class _DayCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     final exercisesAsync = ref.watch(exercisesOfDayProvider(day.id));
+    final tinted = isToday && !day.isRest;
 
     return Card(
-      color: isToday ? scheme.primaryContainer.withValues(alpha: 0.35) : null,
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      color: tinted ? const Color(0xFFECFAF3) : null,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: tinted
+              ? AppColors.primary.withValues(alpha: 0.35)
+              : AppColors.border,
+        ),
+      ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         onTap: day.isRest
             ? null
             : () => Navigator.push(
@@ -325,7 +346,7 @@ class _DayCard extends ConsumerWidget {
                   ),
                 ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
           child: Row(
             children: [
               Container(
@@ -335,30 +356,33 @@ class _DayCard extends ConsumerWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: day.isRest
-                      ? scheme.surfaceContainerHighest
-                      : (isToday ? scheme.primary : scheme.primaryContainer),
+                      ? AppColors.surfaceSoft
+                      : (isToday ? AppColors.primary : AppColors.primarySoft),
                 ),
                 child: Text(
                   weekdayName(day.weekday).substring(1),
                   style: TextStyle(
                     color: day.isRest
-                        ? scheme.outline
-                        : (isToday ? scheme.onPrimary : scheme.onPrimaryContainer),
-                    fontWeight: FontWeight.w700,
+                        ? AppColors.muted
+                        : (isToday ? Colors.white : AppColors.primaryDark),
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
                   ),
                 ),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       day.isRest ? '休息日' : (day.title.isEmpty ? '训练日' : day.title),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         fontSize: 15,
-                        color: day.isRest ? scheme.outline : null,
+                        color: day.isRest ? scheme.onSurfaceVariant : AppColors.ink,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -369,12 +393,15 @@ class _DayCard extends ConsumerWidget {
                         day.isRest
                             ? (day.note.isEmpty ? '好好恢复，为下一次训练储能' : day.note)
                             : '${ex.length} 个动作 · ${ex.fold<int>(0, (s, e) => s + e.sets)} 组',
-                        style: TextStyle(fontSize: 12, color: scheme.outline),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, color: AppColors.muted),
                       ),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
               if (isToday && !day.isRest)
                 FilledButton.icon(
                   onPressed: () => Navigator.push(
@@ -383,14 +410,22 @@ class _DayCard extends ConsumerWidget {
                       builder: (_) => PlanDayDetailPage(planId: day.planId, dayId: day.id),
                     ),
                   ),
-                  icon: const Icon(Icons.play_arrow, size: 18),
+                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
                   label: const Text('去训练'),
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    textStyle: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        fontFamilyFallback: ['AppCJK']),
                   ),
                 )
               else if (!day.isRest)
-                Icon(Icons.chevron_right, color: scheme.outline),
+                const Icon(Icons.chevron_right_rounded, color: AppColors.muted)
+              else
+                const Icon(Icons.bedtime_outlined, size: 20, color: AppColors.muted),
             ],
           ),
         ),

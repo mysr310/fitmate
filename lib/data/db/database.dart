@@ -588,29 +588,64 @@ class AppDatabase extends _$AppDatabase {
 
   Future<int> addEquipmentItem(EquipmentItemsCompanion c) => into(equipmentItems).insert(c);
 
-  /// 按名称幂等补种内置器材：缺哪件补哪件。
-  /// 首次启动全量写入；恢复备份后只补被清掉/缺失的内置条目，不覆盖用户数据。
+  /// 按名称幂等补种内置器材：缺哪件补哪件；同时把已有内置条目的图片资产路径
+  /// 同步为当前种子值（v1.1.0 → v1.2.0：新增 8 件插画、下架 5 件旧图，
+  /// 旧库里的空路径/已下架路径必须同步，否则升级后图片缺失或加载失败）。
+  /// 不改用户自定义条目与其它字段。
   Future<void> ensureEquipmentSeeded() async {
-    final rows = await select(equipmentItems).get();
-    final names = {for (final r in rows) r.name};
-    final missing = kEquipmentSeed.where((s) => !names.contains(s.name)).toList();
-    if (missing.isEmpty) return;
-    await batch((b) {
-      b.insertAll(
-        equipmentItems,
-        [
-          for (final s in missing)
-            EquipmentItemsCompanion.insert(
-              name: s.name,
-              category: s.category,
-              emoji: Value(s.emoji),
-              image: Value(s.image),
-              usage: Value(s.usage),
-              mistakes: Value(s.mistakes),
-              aliases: Value(s.aliases),
-            ),
-        ],
-      );
+    // 整体放进事务：避免与启动期的备份恢复事务交错产生重复内置条目
+    // （Drift 嵌套 transaction 会复用外层事务，恢复流程内调用同样安全）。
+    await transaction(() async {
+      final rows = await select(equipmentItems).get();
+      final byName = <String, List<EquipmentItem>>{};
+      for (final r in rows) {
+        (byName[r.name] ??= []).add(r);
+      }
+      final missing = <EquipmentSeed>[];
+      final imageUpdates = <(int, String)>[];
+      final duplicateIds = <int>[];
+      for (final s in kEquipmentSeed) {
+        final matches = byName[s.name] ?? const <EquipmentItem>[];
+        if (matches.isEmpty) {
+          missing.add(s);
+          continue;
+        }
+        // 历史竞态可能留下同名内置行：保留 id 最小的一行，其余清理，图片路径逐行同步
+        matches.sort((a, b) => a.id.compareTo(b.id));
+        final keep = matches.first;
+        if (keep.image != s.image) {
+          imageUpdates.add((keep.id, s.image));
+        }
+        for (final dup in matches.skip(1)) {
+          duplicateIds.add(dup.id);
+        }
+      }
+      if (missing.isNotEmpty) {
+        await batch((b) {
+          b.insertAll(
+            equipmentItems,
+            [
+              for (final s in missing)
+                EquipmentItemsCompanion.insert(
+                  name: s.name,
+                  category: s.category,
+                  emoji: Value(s.emoji),
+                  image: Value(s.image),
+                  usage: Value(s.usage),
+                  mistakes: Value(s.mistakes),
+                  aliases: Value(s.aliases),
+                ),
+            ],
+          );
+        });
+      }
+      for (final (id, image) in imageUpdates) {
+        await (update(equipmentItems)..where((e) => e.id.equals(id)))
+            .write(EquipmentItemsCompanion(image: Value(image)));
+      }
+      if (duplicateIds.isNotEmpty) {
+        await (delete(equipmentItems)..where((e) => e.id.isIn(duplicateIds))).go();
+      }
     });
   }
 }

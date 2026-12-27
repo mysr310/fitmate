@@ -3,6 +3,7 @@ name: Build APK
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
   pull_request:
 
@@ -28,6 +29,57 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Prepare release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/fitmate-release.p12
+            python3 - <<'PY'
+          import os
+
+          def esc(v):
+              out = []
+              for ch in v:
+                  if ch == '\\':
+                      out.append('\\\\')
+                  elif ch in (':', '='):
+                      out.append('\\' + ch)
+                  elif ch == '\n':
+                      out.append('\\n')
+                  elif ch == '\r':
+                      out.append('\\r')
+                  elif ch == '\t':
+                      out.append('\\t')
+                  elif ord(ch) < 32 or ord(ch) > 126:
+                      out.append('\\u' + format(ord(ch), '04x'))
+                  else:
+                      out.append(ch)
+              s = ''.join(out)
+              if s.startswith(' '):
+                  s = '\\' + s
+              return s
+
+          with open('android/key.properties', 'w', encoding='iso-8859-1') as f:
+              f.write('storeFile=fitmate-release.p12\n')
+              f.write('storePassword=' + esc(os.environ['ANDROID_KEYSTORE_PASSWORD']) + '\n')
+              f.write('keyAlias=' + esc(os.environ['ANDROID_KEY_ALIAS']) + '\n')
+              f.write('keyPassword=' + esc(os.environ['ANDROID_KEY_PASSWORD']) + '\n')
+              f.write('storeType=PKCS12\n')
+          PY
+            # 预检：密钥库口令、别名与密钥可用（失败会给出清晰错误并中止）
+            keytool -list -keystore android/fitmate-release.p12 -storetype PKCS12 -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" > /dev/null
+            echo "Release signing keystore restored and validated."
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "::error::Release signing secrets missing or incomplete; refusing to build a release tag with debug signing."
+            exit 1
+          else
+            echo "::warning::Release signing secrets missing or incomplete; falling back to debug signing."
+          fi
+
       - name: Analyze
         run: flutter analyze --no-fatal-infos
 
@@ -36,6 +88,36 @@ jobs:
 
       - name: Build APK
         run: flutter build apk --release
+
+      - name: Verify APK signature
+        env:
+          ANDROID_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$APKSIGNER" ]; then APKSIGNER=$(command -v apksigner || true); fi
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found"
+            exit 1
+          fi
+          "$APKSIGNER" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | tee /tmp/apksigner.txt
+          if [[ "$GITHUB_REF" == refs/tags/v* ]] && [ -z "$ANDROID_CERT_SHA256" ]; then
+            echo "::error::ANDROID_CERT_SHA256 secret is required for tag builds"
+            exit 1
+          fi
+          if grep -q "CN=Android Debug" /tmp/apksigner.txt; then
+            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+              echo "::error::Tag build produced a debug-signed APK"
+              exit 1
+            fi
+            echo "::warning::APK is debug-signed (non-tag build with missing release secrets)"
+          elif [ -n "$ANDROID_CERT_SHA256" ]; then
+            GOT=$(grep "certificate SHA-256 digest" /tmp/apksigner.txt | head -n 1 | awk '{print $NF}' | tr 'A-F' 'a-f')
+            if [ "$GOT" != "${ANDROID_CERT_SHA256,,}" ]; then
+              echo "::error::Unexpected signing certificate SHA-256: $GOT"
+              exit 1
+            fi
+            echo "Release certificate SHA-256 verified: $GOT"
+          fi
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

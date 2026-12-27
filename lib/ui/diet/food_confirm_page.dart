@@ -491,28 +491,41 @@ class _FoodConfirmPageState extends ConsumerState<FoodConfirmPage> {
             children: [
               IgnorePointer(
                 ignoring: _saving, // A2：保存期间锁定餐次切换
-                child: SegmentedButton<MealType>(
-                  segments: MealType.values
-                      .map((m) => ButtonSegment(value: m, label: Text(m.label)))
-                      .toList(),
-                  selected: {_meal},
-                  onSelectionChanged: (s) => setState(() => _meal = s.first),
-                  style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: SegmentedButton<MealType>(
+                    segments: MealType.values
+                        .map((m) => ButtonSegment(value: m, label: Text(m.label)))
+                        .toList(),
+                    selected: {_meal},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (s) => setState(() => _meal = s.first),
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      padding: WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
               Row(
                 children: [
-                  Text('合计 ${fmtKcal(totalKcal)} 千卡',
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-                  const Spacer(),
+                  Expanded(
+                    child: Text(
+                      '合计 ${fmtKcal(totalKcal)} 千卡',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   FilledButton.icon(
                     onPressed: _saving ? null : _save,
                     icon: _saving
                         ? const SizedBox(
                             width: 16, height: 16,
                             child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.check),
+                        : const Icon(Icons.check_rounded),
                     label: const Text('保存记录'),
                   ),
                 ],
@@ -595,7 +608,16 @@ class _FoodConfirmPageState extends ConsumerState<FoodConfirmPage> {
           ],
           // R3 L-06：输入即时刷新底部合计
           onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(labelText: label, isDense: true),
+          // L-10：窄屏三列布局收紧内边距并调小标签字号，避免标签被省略成「蛋白…」
+          decoration: InputDecoration(
+            labelText: label,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+            labelStyle: TextStyle(
+              fontSize: 13,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
         ),
       ),
     );

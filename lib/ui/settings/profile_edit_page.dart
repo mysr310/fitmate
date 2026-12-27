@@ -179,12 +179,17 @@ class _ProfileEditPageState extends ConsumerState<ProfileEditPage> {
                 const Divider(height: 24),
                 const Text('健身目标', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                 const SizedBox(height: 6),
-                SegmentedButton<GoalType>(
-                  segments: GoalType.values
-                      .map((g) => ButtonSegment(value: g, label: Text(g.label)))
-                      .toList(),
-                  selected: {_goal},
-                  onSelectionChanged: (s) => setState(() => _goal = s.first),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: SegmentedButton<GoalType>(
+                    segments: GoalType.values
+                        .map((g) => ButtonSegment(value: g, label: Text(g.label)))
+                        .toList(),
+                    selected: {_goal},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (s) => setState(() => _goal = s.first),
+                  ),
                 ),
                 const SizedBox(height: 16),
                 TextField(

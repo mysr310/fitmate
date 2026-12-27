@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/utils.dart';
+import '../../core/validators.dart';
 import '../../data/db/database.dart';
 import '../../providers.dart';
 import '../../services/equipment_matcher.dart';
@@ -245,7 +246,8 @@ Future<ExerciseFormResult?> _exerciseDialog(
                     child: TextField(
                         controller: weightCtrl,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(labelText: '负重kg（空=自重）'))),
+                        decoration: const InputDecoration(
+                            labelText: '负重(kg)', hintText: '空=自重'))),
                 const SizedBox(width: 8),
                 Expanded(
                     child: TextField(
@@ -270,8 +272,11 @@ Future<ExerciseFormResult?> _exerciseDialog(
   // B8：全部钳制到合法范围，防止负数/极端值炸掉训练页（List.generate RangeError）
   final sets = (int.tryParse(setsCtrl.text) ?? 3).clamp(1, 50);
   final reps = repsCtrl.text.trim();
-  final rawWeight = double.tryParse(weightCtrl.text);
-  final weight = (rawWeight == null || rawWeight <= 0) ? null : rawWeight.clamp(0.5, 500).toDouble();
+  // M-08：parseFinite 拒绝 NaN/Infinity/非法数，避免非有限值写库导致备份失败
+  final rawWeight = parseFinite(weightCtrl.text);
+  final weight = (rawWeight == null || rawWeight <= 0)
+      ? null
+      : rawWeight.clamp(0.5, 500).toDouble();
   final rest = (int.tryParse(restCtrl.text) ?? 90).clamp(0, 600);
   final note = noteCtrl.text.trim();
   for (final c in [nameCtrl, setsCtrl, repsCtrl, weightCtrl, restCtrl, noteCtrl]) {

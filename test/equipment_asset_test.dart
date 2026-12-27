@@ -10,7 +10,7 @@ import 'package:fitmate/data/equipment_seed.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('器材库图片资产键全部可解析且为合法图片字节', () async {
+  test('器材库图片资产键全部可解析且为合法 JPEG 字节', () async {
     var checked = 0;
     for (final s in kEquipmentSeed) {
       if (s.image.isEmpty) continue;
@@ -19,9 +19,10 @@ void main() {
       final b = data.buffer.asUint8List();
       final isJpg = b[0] == 0xFF && b[1] == 0xD8;
       expect(isJpg, isTrue, reason: '${s.image} 不是 JPEG');
+      expect(s.image.endsWith('.jpg'), isTrue, reason: '${s.image} 扩展名不正确');
       checked++;
     }
-    expect(checked, greaterThanOrEqualTo(39), reason: '带图器材数量');
+    expect(checked, 42, reason: '带统一插画的器材数量');
   });
 
   test('所有器材条目都有分类与教程文案', () {
@@ -44,7 +45,7 @@ void main() {
   test('带图器材都有版权署名（credits 与 seed 一致）', () {
     for (final s in kEquipmentSeed) {
       if (s.image.isEmpty) continue;
-      final slug = s.image.split('/').last.replaceAll(RegExp(r'\.(jpg|png)$'), '');
+      final slug = s.image.split('/').last.replaceAll(RegExp(r'\.(jpg|png|webp)$'), '');
       expect(
         kEquipmentImageCredits.containsKey(slug),
         isTrue,
@@ -55,7 +56,7 @@ void main() {
     final usedSlugs = {
       for (final s in kEquipmentSeed)
         if (s.image.isNotEmpty)
-          s.image.split('/').last.replaceAll(RegExp(r'\.(jpg|png)$'), ''),
+          s.image.split('/').last.replaceAll(RegExp(r'\.(jpg|png|webp)$'), ''),
     };
     for (final slug in kEquipmentImageCredits.keys) {
       expect(usedSlugs.contains(slug), isTrue, reason: '$slug 是多余的署名条目');

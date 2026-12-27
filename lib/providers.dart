@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'ai/ai_client.dart';
@@ -11,9 +12,10 @@ import 'core/utils.dart';
 final databaseProvider = Provider<AppDatabase>((ref) {
   final db = AppDatabase();
   ref.onDispose(db.close);
-  // 器材库为空时写入内置种子（首次启动 / v1 备份覆盖恢复后）
-  // 失败静默：种子写入不影响主流程
-  db.ensureEquipmentSeeded().catchError((_) {});
+  // 器材库为空/旧路径时写入并同步内置种子（事务内完成；失败记录日志，不阻塞主流程）
+  db.ensureEquipmentSeeded().catchError((Object e) {
+    debugPrint('ensureEquipmentSeeded failed: $e');
+  });
   return db;
 });
 
