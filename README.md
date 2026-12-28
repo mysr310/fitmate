@@ -47,6 +47,12 @@ flutter build apk --release
 - 密钥库离线备份与证书指纹记录在工作区根（**fitmate 仓库外**）的 `release-signing/`（**不入库**；仓库 `.gitignore` 也已忽略 `/release-signing/`、`*.p12`、`*.jks`、`*.keystore`、`key.properties` 防误提交）；丢失密钥会导致后续版本无法覆盖升级。
 - 历史说明：v1.0.0 / v1.1.0 由 CI 每次重新生成的 debug 密钥签名，彼此不能覆盖安装；v1.2.0 起统一为同一发布证书。
 
+## 构建 iOS（未签名 IPA）
+
+推送代码到 `main`、打 `v*` tag 或手动触发 `Build iOS IPA (unsigned)` 工作流，CI 在 macOS 上执行 `flutter build ios --release --no-codesign`，在 Actions 运行页下载 `fitmate-ios-unsigned-ipa`（`Payload/Runner.app` 结构的未签名 `.ipa`）。
+
+未签名 IPA 不能直接安装到 iPhone：需 Apple 开发者账号签名（推荐上传 TestFlight），或 Windows 上用 Sideloadly 配合免费 Apple ID 自签（7 天过期，每周重签）。iOS 工程位于 `ios/`，Bundle ID 为 `com.mysr310.fitmate`；AppIcon 与启动图沿用现有翡翠绿品牌图（web/icons 与 Android launch_logo）。
+
 ## 本地开发
 
 ```bash

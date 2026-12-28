@@ -82,7 +82,11 @@ class _FitMateAppState extends ConsumerState<FitMateApp> {
     _handlingIntent = true;
     final ctx = _rootNavigatorKey.currentContext;
     if (ctx == null) {
-      _handlingIntent = false;
+      // 冷启动时首个 build 尚未完成，等一帧后再取导航器上下文，避免丢失打开的备份
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _handlingIntent = false;
+        if (mounted) _consumeBackupIntent(path);
+      });
       return;
     }
     runBackupRestoreFlow(ctx, ref, path).whenComplete(() => _handlingIntent = false);
